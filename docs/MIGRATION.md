@@ -68,7 +68,7 @@ The byte loop mirrors the C one call for call:
 | `OCG_DuelProcess(duel)` | `duel.process() -> Status` (`End` / `Awaiting` / `Continue`), or `try_process()` for the error value |
 | `OCG_DuelGetMessage(duel, &len)` | `duel.take_messages() -> Vec<u8>` (framed; `ocgcore::wire::frames` splits it) |
 | `OCG_DuelSetResponse(duel, buf, len)` | `duel.respond(&bytes)` |
-| `advance` (the typed loop) | `duel.next() -> Result<Progress, EngineError>`; answer with `duel.answer(&Response)` |
+| (no C++ counterpart: the typed loop) | `duel.next() -> Result<Progress, EngineError>`; answer with `duel.answer(&Response)` |
 
 With the typed API a `Progress::Prompt { events, request }` carries the messages that happened
 since the last prompt and a typed `Request`; `Response` variants (`Summon(n)`, `Activate(n)`,
@@ -88,10 +88,13 @@ The fork's extra queries (hand place, player query, player effects) have no C++ 
 
 ## Save and restore
 
-`DuelRecord` (`ocgcore::record`) replaces the C++ save data: `duel.record()` gives the record,
-`DuelRecord::restore(&record, host)` rebuilds a duel, and `duel.process()` continues it. Inputs
-(responses, RNG draws, script loads) are recorded, so a restored duel reproduces the original
-line for line. `DuelRecord::decode` accepts the serialized bytes.
+`DuelRecord` (`ocgcore::record`) replaces the C++ save data: `duel.record()` gives the record and
+`Duel::restore(&record, host)` rebuilds a duel. Inputs (responses, RNG draws, script loads) are
+recorded, so a restored duel reproduces the original line for line. The rebuild ends where the
+original was when its last input was made: call `duel.next()` (or `process`) to get on to the
+prompt it was waiting at, and when that last input was made at a prompt, `pending_request` is set
+and `process` must not be called before the answer. `DuelRecord::decode` accepts the serialized
+bytes.
 
 ## Behaviour differences to know about
 

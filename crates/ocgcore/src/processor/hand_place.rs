@@ -361,9 +361,11 @@ impl Duel {
                     freed,
                 )
             };
+            // with no zone usable now the answer stays a superset (the procedure frees one first)
+            let usable_now = at(0).is_some();
             let place = match at(released) {
                 Some(mut place) => {
-                    if runs_code {
+                    if runs_code && usable_now {
                         place.kind = HandPlaceKind::Current;
                     }
                     place

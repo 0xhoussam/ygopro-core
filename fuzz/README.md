@@ -4,14 +4,16 @@
 outside the workspace (its own `[workspace]`), so `cargo test --workspace` never
 builds it.
 
-Requirements: a nightly Rust (`cargo-fuzz` drives `-Z` flags) and `cargo-fuzz`
-itself. Inside `devenv shell` the fenix nightly toolchain provides the compiler;
-install the driver once with `cargo install cargo-fuzz` or take `pkgs.cargo-fuzz`.
+Requirements: a nightly Rust (`cargo-fuzz` drives `-Z` flags) and the `cargo-fuzz`
+driver. Inside `devenv shell` the fenix nightly toolchain is the compiler and
+`pkgs.cargo-fuzz` is the driver, so plain `cargo fuzz` works; the `+nightly` form
+needs rustup, which the shell does not have. Outside a devenv, install the driver
+with `cargo install cargo-fuzz` on a nightly toolchain.
 
 ```
 cd fuzz
-cargo +nightly fuzz run decode_record            # one target, default corpus
-cargo +nightly fuzz run decode_record -- -max_total_time=60
+cargo fuzz run decode_record            # one target, default corpus
+cargo fuzz run decode_record -- -max_total_time=60
 ```
 
 `decode_record` feeds arbitrary bytes to `DuelRecord::decode` (the save/restore

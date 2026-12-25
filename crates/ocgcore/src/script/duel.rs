@@ -912,6 +912,7 @@ fn get_release_group(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cards.extend(l.oneof);
     cards.sort_unstable();
     cards.dedup();
+    duel(cx)?.note_releasable(&cards);
     push_new_group(cx, cards)?;
     Ok(Flow::Return)
 }
@@ -1993,6 +1994,8 @@ fn release_matches(
         }
         found.push((c, extra_release));
     }
+    let matched: Vec<_> = found.iter().map(|f| f.0).collect();
+    duel(cx)?.note_releasable(&matched);
     Ok(duel(cx)?.release_lists_from(&found, reason))
 }
 

@@ -380,6 +380,7 @@ impl DuelBuilder {
             stat_handler: None,
             state_hook: None,
             board_hook: None,
+            release_probe: None,
             nodes_changed: false,
             in_stat_report: false,
             returns: Vec::new(),
@@ -458,6 +459,8 @@ pub struct Duel {
     pub(crate) state_hook: Option<CardStateHook>,
     /// Fork extension, md A24.
     pub(crate) board_hook: Option<BoardStateHook>,
+    /// Fork extension, md A25: while set, the cards the running procedure condition finds releasable.
+    pub(crate) release_probe: Option<Vec<CardId>>,
     /// A node effect was added or removed since the last board report.
     pub(crate) nodes_changed: bool,
     /// Upstream (fork): `duel::in_stat_report`.
@@ -1021,9 +1024,20 @@ impl Duel {
         if !self.card_is_releasable_by_nonsummon(card, player, reason) {
             return false;
         }
-        match by_effect {
+        let releasable = match by_effect {
             Some(e) => self.card_is_releasable_by_effect(card, player, e),
             None => true,
+        };
+        if releasable {
+            self.note_releasable(&[card]);
+        }
+        releasable
+    }
+
+    /// Fork extension, md A25.
+    pub(crate) fn note_releasable(&mut self, cards: &[CardId]) {
+        if let Some(probe) = self.release_probe.as_mut() {
+            probe.extend_from_slice(cards);
         }
     }
 

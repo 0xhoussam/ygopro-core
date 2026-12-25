@@ -342,6 +342,12 @@ impl Duel {
                 };
             let retval = self.effect_get_values(proc, Some(target), &[]);
             let zone = retval.get(1).map_or(0xff, |&v| v as u32);
+            // the zones of the monsters the procedure would release are offered beside the free ones
+            let released = if from_extra {
+                0
+            } else {
+                self.releasable_zones(target, proc, targetplayer)
+            };
             let mut at = |freed| {
                 self.place_now(
                     target,
@@ -355,7 +361,7 @@ impl Duel {
                     freed,
                 )
             };
-            let place = match at(0) {
+            let place = match at(released) {
                 Some(mut place) => {
                     if runs_code {
                         place.kind = HandPlaceKind::Current;
@@ -391,6 +397,22 @@ impl Duel {
             paths.push(place);
         }
         combine(paths)
+    }
+
+    /// The Main Monster Zones of `player` holding a card that `proc`'s condition finds releasable (through
+    /// `Card.IsReleasable`, `Card.IsReleasableByEffect`, `Duel.GetReleaseGroup` or `Duel.CheckReleaseGroup`).
+    fn releasable_zones(&mut self, target: CardId, proc: EffectId, player: Player) -> u32 {
+        self.release_probe = Some(Vec::new());
+        self.card_is_spsummonable(target, proc);
+        let found = self.release_probe.take().unwrap_or_default();
+        found.into_iter().fold(0, |m, id| {
+            let k = &self.cards[id.0 as usize];
+            if k.location == MZONE && k.controller == Some(player) && k.sequence < 5 {
+                m | 1 << k.sequence
+            } else {
+                m
+            }
+        })
     }
 
     /// Activation of a hand card (`AddChain`'s move of an `EFFECT_TYPE_ACTIVATE` effect).

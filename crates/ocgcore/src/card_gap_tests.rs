@@ -113,6 +113,20 @@ fn ran(d: &mut Duel) -> i64 {
     d.script_global_integer("ran").unwrap()
 }
 
+/// The answer to a `MSG_SELECT_CARD` / `MSG_SELECT_TRIBUTE` prompt: pick the first `min`
+/// candidates (type 2: one byte per index), or cancel when the prompt allows it and wants none.
+fn first_cards(frame: &[u8]) -> Vec<u8> {
+    let min = u32::from_le_bytes([frame[3], frame[4], frame[5], frame[6]]);
+    if min == 0 && frame[2] != 0 {
+        return (-1i32).to_le_bytes().to_vec();
+    }
+    let want = min.max(1);
+    let mut v = 2i32.to_le_bytes().to_vec();
+    v.extend_from_slice(&want.to_le_bytes());
+    v.extend((0..want).map(|i| u8::try_from(i).expect("a hand fits a byte")));
+    v
+}
+
 const FIELD: u64 = c::EFFECT_TYPE_FIELD;
 const SINGLE: u64 = c::EFFECT_TYPE_SINGLE;
 const CONTINUOUS: u64 = c::EFFECT_TYPE_CONTINUOUS;
@@ -393,56 +407,120 @@ fn a_restriction_registered_as_a_continuous_effect_restricts_nothing() {
 }
 
 /// A battle with `DUEL_SINGLE_CHAIN_IN_DAMAGE_SUBSTEP` on or off: player 1's monster attacks
-/// player 2's, which hears `EVENT_BATTLE_START` in the first damage substep window. The flag
-/// must not stop the battle (it used to be asserted) and must not change what the trigger does;
-/// it only suppresses activation windows that follow a chain inside a damage substep.
+/// player 2's, which hears `EVENT_BATTLE_START` in the first damage substep and resolves a chain
+/// there. The attacked monster carries a quick effect on `EVENT_FREE_CHAIN`, so the free-chain
+/// windows around the chain have a candidate to offer: with the flag off the window behind the
+/// resolved chain offers it, with the flag on (the Goat Format ruling) it does not — the window
+/// is still shown, but empty. The flag must not stop the battle, and the trigger must fire the
+/// same way under both. Both players hold decks of different sizes, so after the battle the duel
+/// runs on until player 1 decks out and the duel ends for real (`MSG_WIN`), not by the iteration
+/// cap.
 #[test]
 #[cfg_attr(
     miri,
     ignore = "creates a Lua state: Miri cannot execute the C Lua library"
 )]
-fn the_single_chain_damage_step_flag_runs_the_battle_either_way() {
-    for flag in [0u64, c::DUEL_SINGLE_CHAIN_IN_DAMAGE_SUBSTEP] {
-        let card = |team, controller, code, sequence| NewCard {
+fn the_single_chain_damage_step_flag_closes_the_window_behind_a_damage_substep_chain() {
+    // What one duel run showed the host, in order.
+    #[derive(Debug)]
+    enum Ev {
+        Attack,
+        DamageStepStart,
+        DamageStepEnd,
+        ChainEnd,
+        /// A `MSG_SELECT_CHAIN` window: the player it was shown to and its option count.
+        Window {
+            player: u8,
+            count: u32,
+        },
+        /// Any other message: it closes the group of windows behind a chain end.
+        Other,
+    }
+    // Per flag: the free-chain windows inside the damage substep before the chain, and the ones
+    // directly behind the chain end (up to the next message).
+    let mut before = [Vec::new(), Vec::new()];
+    let mut behind = [Vec::new(), Vec::new()];
+    let mut rans = [0i64; 2];
+    for (i, flag) in [0u64, c::DUEL_SINGLE_CHAIN_IN_DAMAGE_SUBSTEP]
+        .into_iter()
+        .enumerate()
+    {
+        let card = |team, controller, code, location, sequence| NewCard {
             team,
             duelist: 0,
             controller,
             code,
-            location: Location::MZONE,
+            location,
             sequence,
             position: Position::FACEUP_ATTACK,
         };
-        let mut d = Duel::builder(Data)
+        let mut b = Duel::builder(Data)
             .seed([1, 2, 3, 4])
             // attack on the first turn so the battle phase is reachable
             .flags(flag | c::DUEL_ATTACK_FIRST_TURN)
-            .card(card(Player::One, Player::One, 1, 0))
-            .card(card(Player::Two, Player::Two, 2, 0))
-            .build()
-            .unwrap();
+            .card(card(Player::One, Player::One, 1, Location::MZONE, 0))
+            .card(card(Player::Two, Player::Two, 2, Location::MZONE, 0));
+        // decks of different sizes: player 1 decks out first, ending the duel for real
+        for s in 0..7 {
+            b = b.card(card(Player::One, Player::One, 3, Location::DECK, s));
+        }
+        for s in 0..8 {
+            b = b.card(card(Player::Two, Player::Two, 4, Location::DECK, s));
+        }
+        let mut d = b.build().unwrap();
         let h = d.cards[1].lua.clone();
         d.lua_mut().set_global_object("c1", &h);
+        // `c1` hears `EVENT_BATTLE_START` in the damage substep and activates there; the quick
+        // effect on the same card is a free-chain candidate for the windows around the chain.
+        // `EFFECT_FLAG_DAMAGE_STEP` (0x4000) lets it through the phase check during `PHASE_DAMAGE`.
         let script = format!(
             "ran = 0
              local e = Effect.CreateEffect(c1); e:SetType({t}); e:SetCode({ev})
              e:SetOperation(function() ran = ran + 1 end)
-             c1:RegisterEffect(e)",
+             c1:RegisterEffect(e)
+             local q = Effect.CreateEffect(c1); q:SetType({qt}); q:SetCode({qv})
+             q:SetProperty({qp})
+             q:SetRange({r})
+             q:SetOperation(function() end)
+             c1:RegisterEffect(q)",
             t = c::EFFECT_TYPE_TRIGGER_O | c::EFFECT_TYPE_SINGLE,
-            ev = c::EVENT_BATTLE_START
+            ev = c::EVENT_BATTLE_START,
+            qt = c::EFFECT_TYPE_QUICK_O | c::EFFECT_TYPE_ACTIONS,
+            qv = c::EVENT_FREE_CHAIN,
+            qp = 0x4000,
+            r = c::LOCATION_MZONE,
         );
         assert!(d.load_script("=t", script.as_bytes()), "{:?}", d.error());
         d.start();
         let mut attacked = false;
         let mut went_to_bp = false;
+        let mut ended = false;
+        let mut log: Vec<Ev> = Vec::new();
         for _ in 0..500 {
             let status = d.process();
             let messages = d.take_messages();
+            let frames = crate::wire::frames(&messages).unwrap();
+            for f in frames.iter() {
+                let code = u64::from(f[0]);
+                match code {
+                    c::MSG_ATTACK => log.push(Ev::Attack),
+                    c::MSG_DAMAGE_STEP_START => log.push(Ev::DamageStepStart),
+                    c::MSG_DAMAGE_STEP_END => log.push(Ev::DamageStepEnd),
+                    c::MSG_CHAIN_END => log.push(Ev::ChainEnd),
+                    c::MSG_SELECT_CHAIN => log.push(Ev::Window {
+                        player: f[1],
+                        count: u32::from_le_bytes([f[12], f[13], f[14], f[15]]),
+                    }),
+                    // the duel is over for the host once the winner is announced
+                    c::MSG_WIN => ended = true,
+                    _ => log.push(Ev::Other),
+                }
+            }
             match status {
                 crate::Status::Continue => {}
                 crate::Status::Awaiting => {
-                    let frame = crate::wire::frames(&messages).unwrap().pop().unwrap();
-                    let prompt = frame[0];
-                    let answer: Vec<u8> = match u64::from(prompt) {
+                    let frame = frames.last().unwrap();
+                    let answer: Vec<u8> = match u64::from(frame[0]) {
                         c::MSG_SELECT_IDLECMD => {
                             let cmd: i32 = if went_to_bp {
                                 7 // to the End Phase
@@ -458,34 +536,103 @@ fn the_single_chain_damage_step_flag_runs_the_battle_either_way() {
                             1i32.to_le_bytes().to_vec()
                         }
                         c::MSG_SELECT_BATTLECMD => 3i32.to_le_bytes().to_vec(), // to the End Phase
-                        c::MSG_SELECT_CHAIN => (-1i32).to_le_bytes().to_vec(),  // pass the window
+                        c::MSG_SELECT_CHAIN => (-1i32).to_le_bytes().to_vec(),
                         c::MSG_SELECT_EFFECTYN | c::MSG_SELECT_YESNO => {
                             1i32.to_le_bytes().to_vec() // yes
                         }
-                        c::MSG_SELECT_CARD | c::MSG_SELECT_TRIBUTE => {
-                            // type 2, one card, the first candidate
-                            let mut v = 2i32.to_le_bytes().to_vec();
-                            v.extend_from_slice(&1u32.to_le_bytes());
-                            v.push(0);
-                            v
-                        }
+                        c::MSG_SELECT_CARD | c::MSG_SELECT_TRIBUTE => first_cards(frame),
                         other => panic!("flag {flag:#x}: unexpected prompt {other}"),
                     };
                     d.respond(&answer);
                 }
-                _ => break,
+                crate::Status::End => {
+                    ended = true;
+                    break;
+                }
+            }
+            if ended {
+                break;
             }
         }
         assert!(attacked, "flag {flag:#x}: the battle never started");
+        assert!(
+            ended,
+            "flag {flag:#x}: the duel did not end within 500 iterations"
+        );
         assert_eq!(d.error(), None, "flag {flag:#x}");
-        assert_eq!(ran(&mut d), 1, "flag {flag:#x}: the trigger did not fire");
+        rans[i] = ran(&mut d);
+        // the chain resolved inside the damage substep: attack, damage step start, chain end,
+        // damage step end, in that order
+        let a = log.iter().position(|e| matches!(e, Ev::Attack));
+        let s = log.iter().position(|e| matches!(e, Ev::DamageStepStart));
+        let e = log.iter().position(|e| matches!(e, Ev::DamageStepEnd));
+        let x = log.iter().position(|e| matches!(e, Ev::ChainEnd));
+        assert!(
+            a.is_some() && s.is_some() && e.is_some() && x.is_some(),
+            "flag {flag:#x}: the battle did not run to the damage substep: {log:?}"
+        );
+        assert!(
+            a < s && s < x && x < e,
+            "flag {flag:#x}: the chain did not resolve inside the damage substep: {log:?}"
+        );
+        // split the windows at the first chain end: the free-chain windows inside the damage
+        // substep before it, and the ones directly behind it (up to the next message)
+        let mut in_substep = false;
+        let mut seen_end = false;
+        for ev in &log {
+            match ev {
+                Ev::DamageStepStart => in_substep = true,
+                Ev::ChainEnd => seen_end = true,
+                Ev::Window { player, count } => {
+                    if seen_end {
+                        behind[i].push((*player, *count));
+                    } else if in_substep {
+                        before[i].push((*player, *count));
+                    }
+                }
+                Ev::Attack | Ev::DamageStepEnd | Ev::Other => {
+                    if seen_end {
+                        // a message after the chain end that is not a window closes the group
+                        break;
+                    }
+                }
+            }
+        }
     }
+    // the quick effect is a working candidate: it is offered before the chain under both flags
+    for flag in [0u64, c::DUEL_SINGLE_CHAIN_IN_DAMAGE_SUBSTEP] {
+        let i = usize::from(flag != 0);
+        assert!(
+            before[i].iter().any(|&(_, count)| count > 0),
+            "flag {flag:#x}: the quick effect was never offered before the chain"
+        );
+    }
+    // the follow-up window behind the resolved chain differs by flag: with the flag off the
+    // quick effect is offered again; with the flag on the window stays empty
+    let (off, on) = (&behind[0], &behind[1]);
+    assert!(
+        off.iter().any(|&(_, count)| count > 0),
+        "flag 0x0: the window behind the damage substep chain offered nothing: {off:?}"
+    );
+    assert!(
+        on.iter().all(|&(_, count)| count == 0),
+        "flag set: the window behind the damage substep chain still offered something: {on:?}"
+    );
+    assert!(
+        !off.is_empty() && !on.is_empty(),
+        "the follow-up windows are missing"
+    );
+    // the trigger fires and resolves the same way under both flags
+    assert_eq!(rans[0], 1, "flag 0x0: the trigger did not fire");
+    assert_eq!(rans[1], 1, "flag set: the trigger did not fire");
 }
 
 /// An ignition effect offered as a free-chain candidate by the obsolete-ignition ruling:
 /// `DUEL_TCG_FAST_EFFECT_IGNITION` offers it after any point event with an empty chain,
 /// `DUEL_OCG_OBSOLETE_IGNITION` after a summon the turn player caused (and after every chain
 /// end). The effect used to be refused up front; it must now be activatable from that window.
+/// Both players hold decks of different sizes, so after the summon the duel runs on until
+/// player 1 decks out and the duel ends for real (`MSG_WIN`), not by the iteration cap.
 #[test]
 #[cfg_attr(
     miri,
@@ -518,14 +665,20 @@ fn an_ignition_effect_is_a_free_chain_candidate_under_its_flags() {
             sequence,
             position: Position::FACEUP_ATTACK,
         };
-        let mut d = Duel::builder(Logging(log.clone()))
+        let mut b = Duel::builder(Logging(log.clone()))
             .seed([1, 2, 3, 4])
             .flags(flag)
             // the monster starts in the hand so the OCG ruling has a summon to react to
             .card(card(Player::One, Player::One, 1, Location::HAND, 0))
-            .card(card(Player::Two, Player::Two, 2, Location::MZONE, 0))
-            .build()
-            .unwrap();
+            .card(card(Player::Two, Player::Two, 2, Location::MZONE, 0));
+        // decks of different sizes: player 1 decks out first, ending the duel for real
+        for s in 0..7 {
+            b = b.card(card(Player::One, Player::One, 3, Location::DECK, s));
+        }
+        for s in 0..8 {
+            b = b.card(card(Player::Two, Player::Two, 4, Location::DECK, s));
+        }
+        let mut d = b.build().unwrap();
         let h = d.cards[0].lua.clone();
         d.lua_mut().set_global_object("c0", &h);
         let script = format!(
@@ -541,13 +694,22 @@ fn an_ignition_effect_is_a_free_chain_candidate_under_its_flags() {
         assert!(d.load_script("=t", script.as_bytes()), "{:?}", d.error());
         d.start();
         let mut summoned = false;
+        let mut activated = false;
+        let mut ended = false;
         for _ in 0..500 {
             let status = d.process();
             let messages = d.take_messages();
+            let frames = crate::wire::frames(&messages).unwrap();
+            for f in frames.iter() {
+                // the duel is over for the host once the winner is announced
+                if u64::from(f[0]) == c::MSG_WIN {
+                    ended = true;
+                }
+            }
             match status {
                 crate::Status::Continue => {}
                 crate::Status::Awaiting => {
-                    let frame = crate::wire::frames(&messages).unwrap().pop().unwrap();
+                    let frame = frames.last().unwrap();
                     let answer: Vec<u8> = match u64::from(frame[0]) {
                         c::MSG_SELECT_IDLECMD => {
                             let cmd: i32 = if summoned {
@@ -559,15 +721,26 @@ fn an_ignition_effect_is_a_free_chain_candidate_under_its_flags() {
                             cmd.to_le_bytes().to_vec()
                         }
                         c::MSG_SELECT_CHAIN => {
-                            // byte 12 is the option count: activate the first, else pass
+                            // byte 12 is the option count: activate the first effect that is
+                            // offered, then pass. The ruling re-offers the effect after every
+                            // chain end, so activating each re-offered chain would loop forever
+                            // and the duel would never reach its end.
                             let count =
                                 u32::from_le_bytes([frame[12], frame[13], frame[14], frame[15]]);
-                            if count > 0 { 0i32 } else { -1i32 }.to_le_bytes().to_vec()
+                            if count > 0 && !activated {
+                                activated = true;
+                                0i32
+                            } else {
+                                -1i32
+                            }
+                            .to_le_bytes()
+                            .to_vec()
                         }
                         c::MSG_SELECT_PLACE => {
                             // [who, location, sequence]: the first player, Monster Zone, sequence 0
                             vec![0u8, u8::try_from(c::LOCATION_MZONE).expect("small"), 0, 0]
                         }
+                        c::MSG_SELECT_CARD | c::MSG_SELECT_TRIBUTE => first_cards(frame),
                         c::MSG_SELECT_BATTLECMD => 3i32.to_le_bytes().to_vec(),
                         c::MSG_SELECT_EFFECTYN | c::MSG_SELECT_YESNO => {
                             1i32.to_le_bytes().to_vec() // yes
@@ -576,14 +749,24 @@ fn an_ignition_effect_is_a_free_chain_candidate_under_its_flags() {
                     };
                     d.respond(&answer);
                 }
-                _ => break,
+                crate::Status::End => {
+                    ended = true;
+                    break;
+                }
+            }
+            if ended {
+                break;
             }
         }
         assert!(summoned, "flag {flag:#x}: the monster was never summoned");
+        assert!(
+            ended,
+            "flag {flag:#x}: the duel did not end within 500 iterations"
+        );
         assert_eq!(d.error(), None, "flag {flag:#x}");
         let logged = log.borrow().clone();
         assert!(logged.is_empty(), "flag {flag:#x}: {logged:?}");
-        // the ruling re-offers the effect after every chain end, so it may run more than once
+        // the effect was offered by a free-chain window and activated from it
         assert!(
             ran(&mut d) >= 1,
             "flag {flag:#x}: the ignition effect never ran"

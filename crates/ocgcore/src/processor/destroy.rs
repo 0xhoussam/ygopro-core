@@ -50,6 +50,7 @@ impl Duel {
                 .u8(0)
                 .u64(code);
         });
+        self.emit_hint_source(owner);
     }
 
     /// Upstream: `card::check_indestructable_by_effect`.

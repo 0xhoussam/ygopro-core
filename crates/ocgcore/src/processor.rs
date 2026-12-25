@@ -3370,7 +3370,13 @@ impl Duel {
     }
 
     /// `card::remove_counter`.
-    pub(crate) fn card_remove_counter(&mut self, card: CardId, kind: u16, count: u16) -> bool {
+    pub(crate) fn card_remove_counter(
+        &mut self,
+        card: CardId,
+        kind: u16,
+        count: u16,
+        reason: u32,
+    ) -> bool {
         use crate::types::constants as c;
         let k = &mut self.cards[card.0 as usize];
         let Some(n) = k.counters.get_mut(&kind) else {
@@ -3386,6 +3392,9 @@ impl Duel {
             }
         } else {
             n[1] -= count;
+        }
+        if reason & c::REASON_COST as u32 != 0 {
+            self.emit_cost_mark();
         }
         let k = &self.cards[card.0 as usize];
         emit!(self, |w| {
@@ -3487,7 +3496,7 @@ impl Duel {
                 }
                 match card {
                     Some(card) => {
-                        let removed = self.card_remove_counter(card, countertype, count);
+                        let removed = self.card_remove_counter(card, countertype, count, reason);
                         self.set_returns_i32(i32::from(removed));
                         Flow::goto(RemoveCounter::Finish)
                     }
@@ -3517,7 +3526,7 @@ impl Duel {
                         .get(2 * i..2 * i + 2)
                         .map_or(0, |b| i16::from_le_bytes([b[0], b[1]]));
                     if n > 0 {
-                        self.card_remove_counter(id, countertype, n as u16);
+                        self.card_remove_counter(id, countertype, n as u16, reason);
                     }
                 }
                 Flow::Next
@@ -5332,6 +5341,7 @@ impl Duel {
                         .u8(0)
                         .u64(u64::from(code));
                 });
+                this.emit_hint_source(h);
             }
         };
         let effects = self.card_filter_effect(target, c::EFFECT_DECREASE_TRIBUTE as u32, true);

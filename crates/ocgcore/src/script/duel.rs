@@ -4210,6 +4210,9 @@ fn hint(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         p = 1 - p;
     }
     duel(cx)?.emit_hint(htype, p, desc);
+    if u64::from(htype) == crate::types::constants::HINT_CARD {
+        duel(cx)?.emit_script_hint_source(desc);
+    }
     Ok(Flow::Return)
 }
 

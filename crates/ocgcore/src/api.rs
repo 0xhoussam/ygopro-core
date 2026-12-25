@@ -3246,6 +3246,46 @@ impl Duel {
         });
     }
 
+    /// [`c::MSG_COST_MARK`], ahead of a message that pays a cost.
+    pub(crate) fn emit_cost_mark(&mut self) {
+        if self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
+            emit!(self, |w| {
+                w.u8(c::MSG_COST_MARK as u8);
+            });
+        }
+    }
+
+    /// [`c::MSG_HINT_SOURCE`] for the `HINT_CARD` just sent about `card`.
+    pub(crate) fn emit_hint_source(&mut self, card: CardId) {
+        if !self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
+            return;
+        }
+        let k = &self.cards[card.0 as usize];
+        let (controller, location, sequence) = (
+            k.controller.map_or(2, crate::types::Player::id),
+            k.location,
+            k.sequence,
+        );
+        emit!(self, |w| {
+            w.u8(c::MSG_HINT_SOURCE as u8)
+                .u8(controller)
+                .u8(location)
+                .u32(sequence);
+        });
+    }
+
+    /// A script's `Duel.Hint(HINT_CARD, _, code)`: its source is the card of the effect running,
+    /// when that card has the hinted code (or alias).
+    pub(crate) fn emit_script_hint_source(&mut self, code: u64) {
+        let Some(card) = self.core.reason_effect.and_then(|e| self.effect_get_handler(e)) else {
+            return;
+        };
+        let data = &self.cards[card.0 as usize].data;
+        if u64::from(data.code) == code || u64::from(data.alias) == code {
+            self.emit_hint_source(card);
+        }
+    }
+
     pub(crate) fn chain_exists(&self, chain_count: u32) -> bool {
         self.chain_index(chain_count).is_some()
     }
@@ -4032,6 +4072,9 @@ impl Duel {
                     )
                 })
                 .collect();
+            if reason == c::REASON_COST as u32 {
+                self.emit_cost_mark();
+            }
             emit!(self, |w| {
                 w.u8(c::MSG_CONFIRM_CARDS as u8)
                     .u8(player)

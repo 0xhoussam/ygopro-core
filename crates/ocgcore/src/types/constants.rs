@@ -333,6 +333,15 @@ pub const CHAIN_EFFECT_PENDULUM: u8 = 4;
 pub const MSG_EFFECT_PROMPT: u64 = 203;
 /// `MSG_EFFECT_PROMPT`: an entry with no effect of the card's own or of a copy.
 pub const CHAIN_EFFECT_NONE: u8 = 0xFF;
+/// Fork extension (md, duels with [`DUEL_MD_CHAIN_EFFECT`]): the message that follows pays a cost.
+/// Sent right before a `MSG_CONFIRM_CARDS` shown outside a resolution (the reason the core gives its
+/// `EVENT_CONFIRM` is then `REASON_COST`) and before a `MSG_REMOVE_COUNTER` whose reason has
+/// `REASON_COST`. No body. Upstream: none.
+pub const MSG_COST_MARK: u64 = 204;
+/// Fork extension (md, duels with [`DUEL_MD_CHAIN_EFFECT`]): the card the `MSG_HINT` `HINT_CARD`
+/// just sent is about (the card whose effect applies). `u8` controller, `u8` location, `u32`
+/// sequence. Not sent when the core cannot tell which card that is. Upstream: none.
+pub const MSG_HINT_SOURCE: u64 = 205;
 /// `MSG_BATTLE_STEP`: the Damage Step's "before damage calculation" (`EVENT_BATTLE_CONFIRM` is raised next).
 pub const BATTLE_STEP_BEFORE_CALC: u8 = 2;
 /// `MSG_BATTLE_STEP`: the Damage Step's damage calculation (`PHASE_DAMAGE_CAL` begins).

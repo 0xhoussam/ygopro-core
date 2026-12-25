@@ -1795,6 +1795,9 @@ impl Duel {
                             .u8(0)
                             .u64(u64::from(code));
                     });
+                    if let Some(h) = self.effect_get_handler(e) {
+                        self.emit_hint_source(h);
+                    }
                 }
                 let g = self.new_event_group(targets.clone());
                 self.operation_replace(c::EFFECT_SEND_REPLACE, super::DestroyReplaceStep::Group, g);

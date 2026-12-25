@@ -955,6 +955,7 @@ impl Duel {
                                     .u8(0)
                                     .u64(u64::from(code));
                             });
+                            self.emit_hint_source(handler);
                         }
                         if self.effects[pextra.0 as usize].operation != 0 {
                             self.core.proc_params = vec![super::ProcParam::Card(target)];
@@ -1057,6 +1058,7 @@ impl Duel {
                                     .u8(0)
                                     .u64(u64::from(code));
                             });
+                            self.emit_hint_source(handler);
                         }
                         if self.effects[pextra.0 as usize].operation != 0 {
                             self.core.proc_params = vec![super::ProcParam::Card(target)];
@@ -1582,6 +1584,7 @@ impl Duel {
                                     .u8(0)
                                     .u64(u64::from(code));
                             });
+                            self.emit_hint_source(handler);
                         }
                         if self.effects[pextra.0 as usize].operation != 0 {
                             self.core.proc_params = vec![super::ProcParam::Card(target)];

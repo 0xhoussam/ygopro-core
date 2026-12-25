@@ -79,6 +79,10 @@ pub struct OcgDuelOptions {
 }
 
 /// `OCG_NewCardInfo`.
+///
+/// `loc` must be a single-byte `LOCATION_*` mask. The symbolic zones (`LOCATION_FZONE` 0x100,
+/// `LOCATION_PZONE` 0x200) and the wide locations (`LOCATION_DECKBOT` 0x10001) do not fit the
+/// Rust `Location` type, and `OCG_DuelNewCard` refuses them rather than truncating them.
 #[repr(C)]
 pub struct OcgNewCardInfo {
     team: u8,
@@ -340,6 +344,11 @@ pub unsafe extern "C" fn OCG_DestroyDuel(duel: *mut c_void) {
 }
 
 /// `OCG_DuelNewCard`.
+///
+/// A `loc` that is not a single-byte `LOCATION_*` mask is refused: it is logged as an error and no
+/// card is created. The C++ keeps the full 32-bit value for the useability check
+/// (`field::is_location_useable` takes a `uint32_t`) and truncates it only when storing it, so a
+/// truncated `loc` here would not be the request the caller made.
 #[no_mangle]
 pub unsafe extern "C" fn OCG_DuelNewCard(duel: *mut c_void, info: *const OcgNewCardInfo) {
     // SAFETY: the C API's contract.
@@ -358,12 +367,28 @@ pub unsafe extern "C" fn OCG_DuelNewCard(duel: *mut c_void, info: *const OcgNewC
         }
         return;
     };
+    // `Location` is a single-byte mask, so a `loc` it cannot carry would silently become another
+    // location or none at all: `LOCATION_FZONE` (0x100) and `LOCATION_PZONE` (0x200) truncate to 0
+    // and `LOCATION_DECKBOT` (0x10001) to `LOCATION_DECK`. Refuse instead of guessing.
+    let Some(location) = Location::from_bits(i.loc as u8).filter(|l| u32::from(l.bits()) == i.loc)
+    else {
+        if let Some(d) = s.duel.as_mut() {
+            d.host_mut().log(
+                LogKind::Error,
+                &format!(
+                    "OCG_DuelNewCard: location {:#x} is not a single-byte LOCATION_* mask",
+                    i.loc
+                ),
+            );
+        }
+        return;
+    };
     let card = NewCard {
         team,
         duelist: i.duelist,
         controller: con,
         code: i.code,
-        location: Location::from_bits_truncate(i.loc as u8),
+        location,
         sequence: i.seq,
         position: Position::from_bits_truncate(i.pos as u8),
     };

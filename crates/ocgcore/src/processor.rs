@@ -163,6 +163,8 @@ pub(crate) enum Unit {
         player: Player,
         description: u64,
         card: CardId,
+        /// Fork (md): the effect the question is about, when there is one.
+        effect: Option<crate::ids::EffectId>,
     },
     SelectYesNo {
         player: Player,
@@ -1134,6 +1136,8 @@ pub(crate) struct Infos {
     pub(crate) event_id: u32,
     /// Upstream: `infos.copy_id` (starts at 1).
     pub(crate) copy_id: u16,
+    /// Fork (md): the code `copy_effect` is running `initial_effect` of.
+    pub(crate) copy_code: u32,
 }
 
 impl Default for Infos {
@@ -1146,6 +1150,7 @@ impl Default for Infos {
             can_shuffle: true,
             event_id: 0,
             copy_id: 1,
+            copy_code: 0,
         }
     }
 }
@@ -1854,7 +1859,8 @@ impl Duel {
                 player,
                 description,
                 card,
-            } => self.select_effect_yes_no(*player, *description, *card, PromptState::at(step)),
+                effect,
+            } => self.select_effect_yes_no(*player, *description, *card, *effect, PromptState::at(step)),
             Unit::SelectOption { player } => self.select_option(*player, PromptState::at(step)),
             Unit::SortCard { player, is_chain } => {
                 self.sort_card(*player, *is_chain, PromptState::at(step))
@@ -3456,6 +3462,7 @@ impl Duel {
                         player,
                         description: 220,
                         card: handler,
+                        effect: self.core.selection.select_effects_opt[1],
                     });
                 } else {
                     self.proc.emplace(Unit::SelectOption { player });
@@ -3716,6 +3723,7 @@ impl Duel {
                         player,
                         description: 218,
                         card,
+                        effect: self.core.selection.select_effects_opt[1],
                     });
                 } else {
                     self.proc.emplace(Unit::SelectOption { player });
@@ -4503,6 +4511,14 @@ impl Duel {
                 )
             })
             .collect();
+        let offered: Vec<Option<crate::ids::EffectId>> = self
+            .core
+            .chains
+            .select_chains
+            .iter()
+            .map(|ch| Some(ch.triggering_effect))
+            .collect();
+        self.emit_effect_prompt(&offered);
         let cards = &self.cards;
         let to_bp = self.infos.phase == c::PHASE_MAIN1 as u32 && self.core.battle.to_bp;
         let to_ep = self.core.battle.to_ep;
@@ -4787,6 +4803,7 @@ impl Duel {
                         player: check_player,
                         description: 0,
                         card: handler,
+                        effect: Some(self.core.chains.select_chains[0].triggering_effect),
                     });
                     return Flow::Next;
                 }

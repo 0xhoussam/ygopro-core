@@ -451,6 +451,7 @@ impl Duel {
                         player,
                         description: 221,
                         card: handler,
+                        effect: Some(self.core.chains.select_chains[0].triggering_effect),
                     });
                     return Flow::Next;
                 }
@@ -997,6 +998,14 @@ impl Duel {
                     )
                 })
                 .collect();
+            let offered: Vec<Option<EffectId>> = self
+                .core
+                .chains
+                .select_chains
+                .iter()
+                .map(|ch| Some(ch.triggering_effect))
+                .collect();
+            self.emit_effect_prompt(&offered);
             let cards = &self.cards;
             emit!(self, |w| {
                 w.u8(c::MSG_SELECT_CHAIN as u8)
@@ -1034,6 +1043,7 @@ impl Duel {
         player: Player,
         description: u64,
         card: CardId,
+        effect: Option<EffectId>,
         state: PromptState,
     ) -> Flow {
         if state == PromptState::Ask {
@@ -1041,6 +1051,7 @@ impl Duel {
                 self.set_returns_i32(1);
                 return Flow::Done;
             }
+            self.emit_effect_prompt(&[effect]);
             let k = &self.cards[card.0 as usize];
             let code = k.data.code;
             emit!(self, |w| {

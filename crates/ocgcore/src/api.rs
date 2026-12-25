@@ -3521,6 +3521,10 @@ impl Duel {
                 player: p,
                 description,
                 card,
+                effect: self
+                    .core
+                    .reason_effect
+                    .filter(|&e| self.effect_get_handler(e) == Some(card)),
             },
             None => crate::processor::Unit::SelectYesNo {
                 player: p,
@@ -5078,6 +5082,7 @@ impl Duel {
         self.core.counts.copy_reset_count = u16::from(count);
         let handle = self.cards[card.0 as usize].lua.clone();
         self.ensure_card_class(code);
+        let outer = std::mem::replace(&mut self.infos.copy_code, code);
         let mut errors = Vec::new();
         self.with_lua(|lua| {
             lua.call_code_function(
@@ -5087,6 +5092,7 @@ impl Duel {
                 &mut |m| errors.push(m.to_owned()),
             )
         });
+        self.infos.copy_code = outer;
         for e in errors {
             self.host.log(LogKind::Error, &e);
         }
@@ -5164,6 +5170,10 @@ impl Duel {
         }
         let handle = self.cards[card.0 as usize].lua.clone();
         self.ensure_card_class(code);
+        let outer = self.infos.copy_code;
+        if !recreating {
+            self.infos.copy_code = code;
+        }
         let mut errors = Vec::new();
         self.with_lua(|lua| {
             lua.call_code_function(
@@ -5173,6 +5183,7 @@ impl Duel {
                 &mut |m| errors.push(m.to_owned()),
             )
         });
+        self.infos.copy_code = outer;
         for e in errors {
             self.host.log(LogKind::Error, &e);
         }
@@ -7126,6 +7137,19 @@ impl Duel {
                     .is_none())
     }
 
+    /// Fork extension, `QUERY_EFFECT_ID` (md): the source code of the newest `copy_effect` whose effects the card
+    /// still holds.
+    fn query_effect_id(&self, id: CardId) -> u32 {
+        let card = &self.cards[id.0 as usize];
+        [&card.effects.single, &card.effects.field]
+            .into_iter()
+            .flat_map(|x| x.0.iter())
+            .map(|&(_, e)| &self.effects[e.0 as usize])
+            .filter(|e| e.copy_code != 0)
+            .max_by_key(|e| e.copy_id)
+            .map_or(0, |e| e.copy_code)
+    }
+
     /// Fork extension, `QUERY_EFFECT_FLAGS` (md A9): the card's status flags in the md client's numbering
     /// ([`card_flags`], the bits of its card info status icons, texts `IDS_DUEL` 141..148). Each flag is the
     /// engine's own state for the icon's text:
@@ -7284,6 +7308,11 @@ impl Duel {
         } else {
             0
         };
+        let effect_id = if flags & crate::card::QUERY_EFFECT_ID != 0 {
+            self.query_effect_id(id)
+        } else {
+            0
+        };
         let props = self.query_props(id, flags);
         let qtype = self.query_type(id);
         self.cards[id.0 as usize].write_infos(
@@ -7300,6 +7329,7 @@ impl Duel {
             stats,
             cannot_attack,
             effect_flags,
+            effect_id,
             &self.cards[id.0 as usize]
                 .target_cards
                 .iter()
@@ -7424,6 +7454,14 @@ impl Duel {
                 } else {
                     std::collections::HashMap::new()
                 };
+            let effect_ids: std::collections::HashMap<CardId, u32> =
+                if flags & crate::card::QUERY_EFFECT_ID != 0 {
+                    ids.iter()
+                        .map(|&id| (id, self.query_effect_id(id)))
+                        .collect()
+                } else {
+                    std::collections::HashMap::new()
+                };
             let stats: std::collections::HashMap<CardId, [i32; 6]> = ids
                 .into_iter()
                 .filter_map(|id| self.query_stats(id).map(|s| (id, s)))
@@ -7444,6 +7482,7 @@ impl Duel {
                     stats.get(&id).copied(),
                     cannot.contains(&id),
                     effect_flags.get(&id).copied().unwrap_or(0),
+                    effect_ids.get(&id).copied().unwrap_or(0),
                     &self.cards[id.0 as usize]
                         .target_cards
                         .iter()

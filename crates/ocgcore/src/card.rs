@@ -71,6 +71,9 @@ pub(crate) const QUERY_CANNOT_ATTACK: u32 = 0x0400_0000;
 /// Fork extension (md A9): `u32`, the card's status flags as the md client's card info icons number them
 /// ([`crate::api::card_flags`]). Upstream (fork): none.
 pub const QUERY_EFFECT_FLAGS: u32 = 0x0800_0000;
+/// Fork extension (md): a u32, the code of the card whose effects this one holds by
+/// `Card.CopyEffect` (the latest copy still in place; 0 for none).
+pub const QUERY_EFFECT_ID: u32 = 0x1000_0000;
 const QUERY_END: u32 = 0x8000_0000; // `c::QUERY_END` does not fit the macro's cast lint-free; same value.
 #[allow(clippy::cast_possible_truncation)]
 const LOCATION_MZONE: u8 = c::LOCATION_MZONE as u8;
@@ -467,6 +470,7 @@ impl Card {
         stats: Option<[i32; 6]>,
         cannot_attack: bool,
         effect_flags: u32,
+        effect_id: u32,
         targets: &[&Card],
         materials: &[u32],
         w: &mut Writer,
@@ -589,6 +593,7 @@ impl Card {
                 .u8(u8::from(cannot_attack));
         }
         field32(w, QUERY_EFFECT_FLAGS, effect_flags);
+        field32(w, QUERY_EFFECT_ID, effect_id);
         if flags & QUERY_IS_HIDDEN != 0 {
             w.u16(5).u32(QUERY_IS_HIDDEN).u8(props.4 .2);
         }
@@ -734,6 +739,7 @@ mod tests {
             (0, 0, [0, 0], 0, (0, 0, 0)),
             None,
             false,
+            0,
             0,
             &[],
             &[],

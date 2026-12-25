@@ -1079,6 +1079,7 @@ impl Duel {
                         player,
                         description: 219,
                         card,
+                        effect: self.core.selection.select_effects_opt[1],
                     });
                 } else {
                     self.proc.emplace(Unit::SelectOption { player });

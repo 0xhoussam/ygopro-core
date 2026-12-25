@@ -10,6 +10,8 @@ use crate::api::{Duel, LogKind};
 use crate::ids::{CardId, EffectId, GroupId};
 use crate::processor::Flow;
 use crate::processor::{AddChainStep, SolveChainStep, SolveContinuousStep, Unit};
+use crate::card::Card;
+use crate::script::effect::EffectData;
 use crate::script::lua::{CoroutineStep, ObjHandle, Param};
 use crate::types::constants as c;
 use std::collections::HashMap;
@@ -2652,6 +2654,13 @@ impl Duel {
                         player: crate::types::Player::from_id(player).expect("a player"),
                         description: 94,
                         card: handler,
+                        effect: self
+                            .core
+                            .chains
+                            .select_chains
+                            .first()
+                            .map(|ch| ch.triggering_effect)
+                            .filter(|&t| self.effect_get_handler(t) == Some(handler)),
                     });
                 } else {
                     self.set_returns_i32(0);
@@ -3409,10 +3418,18 @@ impl Duel {
     /// The class and ordinal of `MSG_CHAIN_EFFECT` for the effect `e` of `handler`, activated at
     /// `location`. Read-only.
     fn chain_effect(&self, e: EffectId, handler: CardId, location: u16) -> (u8, u8) {
+        let class = self.effect_class(e, handler, location);
+        let card = &self.cards[handler.0 as usize];
+        let ordinal = self.ordinal_among(e, card, class, |d| d.flag[0] & INITIAL != 0);
+        (class, ordinal.unwrap_or(0))
+    }
+
+    /// The class (`CHAIN_EFFECT_*`) `e` of `handler` chains as when activated at `location`.
+    fn effect_class(&self, e: EffectId, handler: CardId, location: u16) -> u8 {
         let kind = u64::from(self.effects[e.0 as usize].kind);
         let card = &self.cards[handler.0 as usize];
         let location = u64::from(location);
-        let class = if kind & c::EFFECT_TYPE_ACTIVATE != 0 {
+        if kind & c::EFFECT_TYPE_ACTIVATE != 0 {
             c::CHAIN_EFFECT_ACTIVATE
         } else if location & (c::LOCATION_MZONE | c::LOCATION_SZONE) == 0 {
             c::CHAIN_EFFECT_OFF_FIELD
@@ -3422,26 +3439,77 @@ impl Duel {
             c::CHAIN_EFFECT_PENDULUM
         } else {
             c::CHAIN_EFFECT_FIELD
-        };
-        let mut own: Vec<(u32, u64)> = [&card.effects.single, &card.effects.field]
+        }
+    }
+
+    /// The place of `e`, by description in registration order, among the effects of `card` in
+    /// `class` that `own` keeps; `None` when it is not one of them.
+    fn ordinal_among(
+        &self,
+        e: EffectId,
+        card: &Card,
+        class: u8,
+        own: impl Fn(&EffectData) -> bool,
+    ) -> Option<u8> {
+        let mut found: Vec<(u32, u64)> = [&card.effects.single, &card.effects.field]
             .into_iter()
             .flat_map(|x| x.0.iter())
             .map(|&(_, id)| &self.effects[id.0 as usize])
-            .filter(|d| {
-                d.flag[0] & INITIAL != 0 && in_class(d.kind.into(), d.range.into(), class)
-            })
+            .filter(|d| own(d) && in_class(d.kind.into(), d.range.into(), class))
             .map(|d| (d.initial_id, d.description))
             .collect();
-        own.sort_unstable_by_key(|x| x.0);
+        found.sort_unstable_by_key(|x| x.0);
         let mut seen = Vec::new();
-        for (_, description) in own {
+        for (_, description) in found {
             if !seen.contains(&description) {
                 seen.push(description);
             }
         }
         let description = self.effects[e.0 as usize].description;
-        let ordinal = seen.iter().position(|&d| d == description).unwrap_or(0);
-        (class, u8::try_from(ordinal).unwrap_or(u8::MAX))
+        let ordinal = seen.iter().position(|&d| d == description)?;
+        u8::try_from(ordinal).ok()
+    }
+
+    /// Fork extension (md, duels with [`DUEL_MD_CHAIN_EFFECT`](c::DUEL_MD_CHAIN_EFFECT)):
+    /// `MSG_EFFECT_PROMPT`, the effects the prompt about to be sent asks about, in its order.
+    pub(crate) fn emit_effect_prompt(&mut self, effects: &[Option<EffectId>]) {
+        if !self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
+            return;
+        }
+        let entries: Vec<(u8, u8, u32)> = effects.iter().map(|&e| self.prompt_effect(e)).collect();
+        emit!(self, |w| {
+            w.u8(c::MSG_EFFECT_PROMPT as u8).u32(entries.len() as u32);
+            for &(class, ordinal, code) in &entries {
+                w.u8(class).u8(ordinal).u32(code);
+            }
+        });
+    }
+
+    /// One `MSG_EFFECT_PROMPT` entry: class, ordinal and the code of the card whose script
+    /// registered the effect. A copied effect is counted within its copy and names the copied
+    /// card; an effect neither the card nor a copy registered has no number
+    /// ([`CHAIN_EFFECT_NONE`](c::CHAIN_EFFECT_NONE)).
+    fn prompt_effect(&self, e: Option<EffectId>) -> (u8, u8, u32) {
+        const NONE: (u8, u8, u32) = (c::CHAIN_EFFECT_NONE, 0, 0);
+        let Some(e) = e else {
+            return NONE;
+        };
+        let Some(handler) = self.effect_get_handler(e) else {
+            return NONE;
+        };
+        let card = &self.cards[handler.0 as usize];
+        let class = self.effect_class(e, handler, card.location.into());
+        let d = &self.effects[e.0 as usize];
+        let (copy, code) = (d.copy_id, d.copy_code);
+        let ordinal = if code != 0 {
+            self.ordinal_among(e, card, class, |d| d.copy_code != 0 && d.copy_id == copy)
+        } else {
+            self.ordinal_among(e, card, class, |d| d.flag[0] & INITIAL != 0)
+        };
+        match ordinal {
+            Some(ordinal) => (class, ordinal, if code != 0 { code } else { card.data.code }),
+            None => NONE,
+        }
     }
 }
 

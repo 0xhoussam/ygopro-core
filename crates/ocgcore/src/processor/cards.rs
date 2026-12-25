@@ -927,6 +927,7 @@ impl Duel {
                         player: controller,
                         description: 97,
                         card: id,
+                        effect: *predirect,
                     });
                 } else {
                     self.set_returns_i32(0);

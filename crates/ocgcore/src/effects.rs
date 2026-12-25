@@ -327,18 +327,20 @@ impl Duel {
         }
         if copying {
             e.copy_id = self.infos.copy_id;
+            e.copy_code = self.infos.copy_code;
             e.reset_flag |= self.core.counts.copy_reset;
             e.reset_count = self.core.counts.copy_reset_count;
         }
         if e.flag[0] & FLAG_COPY_INHERIT != 0 {
             if let Some(re) = self.core.reason_effect {
-                let (rcid, rflag, rcount) = {
+                let (rcid, rcode, rflag, rcount) = {
                     let r = &self.effects[re.0 as usize];
-                    (r.copy_id, r.reset_flag, r.reset_count)
+                    (r.copy_id, r.copy_code, r.reset_flag, r.reset_count)
                 };
                 if rcid != 0 {
                     let e = &mut self.effects[effect_id.0 as usize];
                     e.copy_id = rcid;
+                    e.copy_code = rcode;
                     e.reset_flag |= rflag;
                     if e.reset_count > rcount {
                         e.reset_count = rcount;

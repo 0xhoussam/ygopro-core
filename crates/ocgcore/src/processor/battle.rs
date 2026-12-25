@@ -1851,6 +1851,7 @@ impl Duel {
                             player: tp.opponent(),
                             description: 31,
                             card: attacker,
+                            effect: None,
                         });
                     } else {
                         self.proc.emplace(Unit::SelectYesNo {
@@ -3557,6 +3558,14 @@ impl Duel {
             .collect();
         let attackers = self.core.battle.attackable.clone();
         let (to_m2, to_ep) = (self.core.battle.to_m2, self.core.battle.to_ep);
+        let offered: Vec<Option<EffectId>> = self
+            .core
+            .chains
+            .select_chains
+            .iter()
+            .map(|ch| Some(ch.triggering_effect))
+            .collect();
+        self.emit_effect_prompt(&offered);
         let cards = &self.cards;
         emit!(self, |w| {
             w.u8(c::MSG_SELECT_BATTLECMD as u8).u8(player.id());

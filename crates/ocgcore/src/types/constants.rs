@@ -325,6 +325,14 @@ pub const CHAIN_EFFECT_OFF_FIELD: u8 = 2;
 pub const CHAIN_EFFECT_FIELD: u8 = 3;
 /// `MSG_CHAIN_EFFECT`: an Ignition or Quick effect of a card in a Pendulum Zone.
 pub const CHAIN_EFFECT_PENDULUM: u8 = 4;
+/// Fork extension (md, duels with [`DUEL_MD_CHAIN_EFFECT`]): sent right before `MSG_SELECT_IDLECMD`,
+/// `MSG_SELECT_BATTLECMD`, `MSG_SELECT_CHAIN` and `MSG_SELECT_EFFECTYN`, one entry per effect the
+/// prompt offers, in its order: `u32` count, then `u8` class, `u8` ordinal (as
+/// [`MSG_CHAIN_EFFECT`]) and `u32` the code of the card whose script registered the effect (the
+/// copied card's for a `Card.CopyEffect` one). Upstream: none.
+pub const MSG_EFFECT_PROMPT: u64 = 203;
+/// `MSG_EFFECT_PROMPT`: an entry with no effect of the card's own or of a copy.
+pub const CHAIN_EFFECT_NONE: u8 = 0xFF;
 /// `MSG_BATTLE_STEP`: the Damage Step's "before damage calculation" (`EVENT_BATTLE_CONFIRM` is raised next).
 pub const BATTLE_STEP_BEFORE_CALC: u8 = 2;
 /// `MSG_BATTLE_STEP`: the Damage Step's damage calculation (`PHASE_DAMAGE_CAL` begins).

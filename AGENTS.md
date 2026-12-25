@@ -6,7 +6,7 @@ Guidance for AI agents working in this repository.
 
 A Rust port of the EDOPro fork of ygopro-core (the Yu-Gi-Oh! duel engine: state machine + Lua card-script processor). The original C++ sources were removed after the port reached parity where it no longer needed a reference (they live in git history, before the commit that removed `oracle/`).
 
-**The port is unfinished and is not a drop-in replacement.** Unported effect shapes make the core stop with a loud panic (the effect-support gate) or a script error instead of guessing; a few unported script functions are silent stubs that only record the call.
+**The port is unfinished and is not a drop-in replacement.** Unported effect shapes make the core stop with a loud panic (the effect-support gate) or a script error instead of guessing; a few unported script functions record the call and then stop the duel too — `Duel::process` panics, and `try_process` / `Duel::next` return `Unsupported`, on the first `process` step after the call.
 
 Authoritative documents, in order of precedence:
 
@@ -41,7 +41,7 @@ cargo test --release --workspace
 Notes:
 
 - Unit tests for the core live in `crates/ocgcore`. `crates/ocg-harness/tests/` contains `lua_constants` and ignored tests that need `corpus/` (`real_cards_probe`, `hand_place`, benchmark probes).
-- Ignored/long probes are driven by env vars, e.g. `OCG_SHOW_LOGS=1`, `OCG_PROBE_PRINT=1`, `OCG_TRACE_FRAMES=1`, `OCG_BENCH_SEEDS`, `DIFF_ALL`/`DIFF_LIMIT`/`DIFF_SEEDS`, `PROBE_CODES`, `TYPED`/`PSEEDS`/`SNAP`. Grep for `env::var` / `OCG_` before adding a new probe.
+- Ignored/long probes are driven by env vars: `SHOWLOG` (print the core log), `SEEDS`/`REPS`/`CAP`/`SNAP`/`PHASES` (how many duels a run plays, save/restore snapshots, phase timings), `TYPED`/`PSEEDS`/`PROBE_ALL`/`PROBE_CODES`/`PROBE_LIMIT`/`PROBE_VERBOSE` (the corpus probes), `PLACEQ` (the hand-place check), `FAILN`/`FAILW` (how many failures a run summary lists and how wide its key is), `OCG_SKIP_ORACLE_TESTS` (skip the corpus-backed tests). Grep for `env::var` before adding a new probe.
 - Tests that create a `Duel` (hence a Lua state) carry `#[cfg_attr(miri, ignore = ...)]` because Miri cannot execute the C Lua library. Keep that pattern for new such tests.
 - `lua-apicheck` feature builds the embedded Lua with `LUA_USE_APICHECK`; run `cargo test --release -p ocg-harness --features lua-apicheck` when touching the Lua FFI layer.
 - Release profile is tuned (fat LTO, `codegen-units = 1`); panics must keep unwinding (`catch_unwind` around natives). Don't change that casually.

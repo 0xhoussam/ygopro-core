@@ -43,8 +43,11 @@ running are not seen by the start-of-`process` check; their consumers have to re
 
 `PORT_STATUS.md` lists the shapes that were still refused when it was last updated (the set-procedure machinery, Xyz-material
 effects in the trigger path, `EFFECT_TYPE_GRANT`, several effect codes, Trap Monster details). The live answer is
-`effect_is_supported` itself. Script functions that are stubs are **not** a panic: they record the call in
-`Duel::unported_calls()` and return nothing, so a script that depends on one behaves differently from C++.
+`effect_is_supported` itself. Script functions that are stubs record the call in
+`Duel::unported_calls()` and return nothing, but the duel does not continue past them: the next
+`process` step raises `Unsupported` ("a script called functions that are not ported yet"), so
+`Duel::process` panics and `try_process` / `Duel::next` return the error. A scenario therefore cannot
+pass by silently skipping a native.
 
 ## Known non-reproducible divergences from upstream
 

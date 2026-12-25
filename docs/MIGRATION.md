@@ -12,10 +12,16 @@ is ported.
 | API | Where | For |
 |---|---|---|
 | Typed protocol (`Duel::next` / `Duel::answer`) | `ocgcore::protocol` | Games written in Rust. Typed `Request`s and `Response`s, structured `Message`s. The recommended entry point. |
-| Byte API (`process` / `take_messages` / `respond` / `advance`) | `ocgcore`, feature `byte-api` | Wire-compatible replacement for the C loop: the same framed messages the C++ core produced. The harness and the C ABI shim use it. |
-| C ABI (`crates/ocgcore-wasm`) | the wasm shim | Existing C/C++/JS clients: the `OCG_*` function names over wasm32-unknown-emscripten. |
+| Byte API (`process` / `take_messages` / `respond` / `advance`) | `ocgcore`, feature `byte-api` | Wire-compatible replacement for the C loop: the same framed messages the C++ core produced — for this fork's core, which carries extensions over upstream ygopro-core. The harness and the C ABI shim use it. |
+| C ABI (`crates/ocgcore-wasm`) | the wasm shim | The `OCG_*` function names for a JS or other wasm-capable host: the crate is built as an Emscripten module (wasm32-unknown-emscripten), so there is no native C library to link against. |
 
 Enable the byte API with the `byte-api` cargo feature; it is off by default.
+
+"Wire-compatible" means compatible with the C++ core *of this fork*: it adds things upstream
+ygopro-core does not have (a player query, summon type and summoner on the summon messages,
+`MSG_BATTLE_STEP`, hand place and `MSG_NO_CANDIDATE` reporting, save/restore). A client that
+compares against the upstream core's output must allow for those; the list is
+["Fork extensions" in `PORT_STATUS.md`](../PORT_STATUS.md#fork-extensions-md-fork-of-ocgcore).
 
 ## Creating a duel
 

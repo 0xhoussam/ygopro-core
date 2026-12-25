@@ -8,6 +8,15 @@ jobs:
         with:
           submodules: recursive
       - uses: dtolnay/rust-toolchain@stable
+      # `lua_constants` reads the card corpus; without it the test panics "corpus missing".
+      # The fetch is idempotent and cached against the pinned commits in the script.
+      - name: Cache corpus
+        uses: actions/cache@v4
+        with:
+          path: corpus
+          key: corpus-${{ runner.os }}-${{ hashFiles('tools/fetch_corpus.sh') }}
+      - name: Fetch corpus
+        run: bash tools/fetch_corpus.sh
       - name: Test
         run: cargo test --workspace
       - name: No compiler warnings

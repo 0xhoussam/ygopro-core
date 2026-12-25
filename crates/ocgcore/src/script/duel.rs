@@ -1295,6 +1295,7 @@ fn register_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     duel(cx)?
         .register_global_effect(effect, player)
         .map_err(ScriptError::new)?;
+    duel(cx)?.note_node(effect, None);
     Ok(Flow::Return)
 }
 

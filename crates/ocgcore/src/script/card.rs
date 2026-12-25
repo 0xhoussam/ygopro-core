@@ -1323,10 +1323,13 @@ fn register_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let id = match duel.effect_mut(effect) {
         None => return Err(ScriptError::new("Attempting to access deleted object.")),
         Some(e) if e.handler.is_some() => -1,
-        Some(_) => i64::from(
-            duel.register_effect(card, effect)
-                .map_err(ScriptError::new)?,
-        ),
+        Some(_) => {
+            let id = duel
+                .register_effect(card, effect)
+                .map_err(ScriptError::new)?;
+            duel.note_node(effect, Some(card));
+            i64::from(id)
+        }
     };
     cx.push_integer(id);
     Ok(Flow::Return)

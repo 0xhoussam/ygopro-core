@@ -90,6 +90,9 @@ pub struct EffectData {
     pub active_handler: Option<CardId>,
     /// The effect's Lua object.
     pub lua: ObjHandle,
+    /// Fork (md A24): a script registered it while its card was not initializing: what the original keeps as a node of
+    /// its continuous-effect registry. See [`crate::api::BoardState::nodes`].
+    pub node: bool,
 }
 
 impl EffectData {
@@ -134,6 +137,7 @@ impl EffectData {
             active_type: 0,
             active_handler: None,
             lua: ObjHandle::default(),
+            node: false,
         }
     }
 }
@@ -253,6 +257,7 @@ pub(super) fn clone_effect_object(
     *e = EffectData {
         handler: None,
         lua: handle.clone(),
+        node: false,
         condition,
         cost,
         target,

@@ -681,6 +681,7 @@ impl Duel {
             &mut fx.field
         };
         container.0.remove(at);
+        self.nodes_changed |= self.effects[effect_id.0 as usize].node;
         if is_field && self.registers_on_field(effect_id, card_id) {
             self.field_remove_effect(effect_id);
         }
@@ -1368,6 +1369,7 @@ impl Duel {
             operation,
             label_object,
             value,
+            node: false,
             ..src
         };
         new_id
@@ -1551,6 +1553,9 @@ impl Duel {
                 found = true;
                 break;
             }
+        }
+        if found {
+            self.nodes_changed |= self.effects[effect_id.0 as usize].node;
         }
         if found && grant {
             self.erase_grant_effect(effect_id);

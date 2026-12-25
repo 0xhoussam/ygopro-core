@@ -175,6 +175,27 @@ pub struct CardState {
 /// Receives [`CardState`]s. See [`Duel::set_card_state_handler`].
 pub type CardStateHandler = Box<dyn FnMut(&CardState)>;
 
+/// What the original's `CardUpdate` refresh reads beside the zones, at a message boundary (fork extension, md A24).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BoardState {
+    /// As [`StatChange::msg_serial`]: the state held before this message.
+    pub msg_serial: u32,
+    /// A script-registered effect was added or removed since the last boundary, whether or not a shown value changed
+    /// (the original's run records 0x35 / 0x36 refresh the board on each).
+    pub nodes: bool,
+    /// The player query of both teams ([`Duel::query_player`]).
+    pub players: [PlayerQuery; 2],
+}
+
+/// Receives [`BoardState`]s. See [`Duel::set_board_state_handler`].
+pub type BoardStateHandler = Box<dyn FnMut(&BoardState)>;
+
+/// The host's board state subscription: the handler and the players last reported.
+pub(crate) struct BoardStateHook {
+    handler: BoardStateHandler,
+    seen: Option<[PlayerQuery; 2]>,
+}
+
 /// The host's card state subscription: the query flags, the handler and the bytes last reported per team and zone kind.
 pub(crate) struct CardStateHook {
     flags: u32,
@@ -358,6 +379,8 @@ impl DuelBuilder {
             msg_serial: 0,
             stat_handler: None,
             state_hook: None,
+            board_hook: None,
+            nodes_changed: false,
             in_stat_report: false,
             returns: Vec::new(),
             return_cards: crate::processor::ReturnCards::default(),
@@ -433,6 +456,10 @@ pub struct Duel {
     pub(crate) stat_handler: Option<StatChangeHandler>,
     /// Fork extension, md A11: the card state subscription.
     pub(crate) state_hook: Option<CardStateHook>,
+    /// Fork extension, md A24.
+    pub(crate) board_hook: Option<BoardStateHook>,
+    /// A node effect was added or removed since the last board report.
+    pub(crate) nodes_changed: bool,
     /// Upstream (fork): `duel::in_stat_report`.
     pub(crate) in_stat_report: bool,
     /// The latest response. Upstream: `field::returns`.
@@ -7665,6 +7692,51 @@ impl Duel {
         });
     }
 
+    /// Installs (or removes) the board state handler (fork extension, md A24). At the same points as the stat-change
+    /// handler it is called when a script-registered effect was added or removed since the last call, or a player's
+    /// query changed (the first call is unconditional). No duel state changes.
+    pub fn set_board_state_handler(&mut self, handler: Option<BoardStateHandler>) {
+        self.nodes_changed = false;
+        self.board_hook = handler.map(|handler| BoardStateHook {
+            handler,
+            seen: None,
+        });
+    }
+
+    /// A script registered `effect` (on `card`, or on the duel): it is a node unless that card is initializing.
+    pub(crate) fn note_node(&mut self, effect: crate::ids::EffectId, card: Option<CardId>) {
+        let e = &self.effects[effect.0 as usize];
+        let Some(card) = card.or(e.owner) else {
+            return;
+        };
+        let initializing = u64::from(self.cards[card.0 as usize].status)
+            & crate::types::constants::STATUS_INITIALIZING
+            != 0;
+        let added = e.handler.is_some() && !initializing;
+        self.effects[effect.0 as usize].node = added;
+        self.nodes_changed |= added;
+    }
+
+    /// The board state half of [`Self::report_stat_changes`].
+    fn report_board_state(&mut self) {
+        let Some(mut hook) = self.board_hook.take() else {
+            return;
+        };
+        if let (Some(a), Some(b)) = (self.query_player(0), self.query_player(1)) {
+            let nodes = std::mem::take(&mut self.nodes_changed);
+            let players = [a, b];
+            if nodes || hook.seen != Some(players) {
+                hook.seen = Some(players);
+                (hook.handler)(&BoardState {
+                    msg_serial: self.msg_serial,
+                    nodes,
+                    players,
+                });
+            }
+        }
+        self.board_hook = Some(hook);
+    }
+
     /// The card state half of [`Self::report_stat_changes`].
     fn report_card_states(&mut self) {
         let Some(mut hook) = self.state_hook.take() else {
@@ -7751,7 +7823,9 @@ impl Duel {
 
     /// Upstream (fork): `duel::report_stat_changes`.
     pub(crate) fn report_stat_changes(&mut self) {
-        if (self.stat_handler.is_none() && self.state_hook.is_none()) || self.in_stat_report {
+        if (self.stat_handler.is_none() && self.state_hook.is_none() && self.board_hook.is_none())
+            || self.in_stat_report
+        {
             return;
         }
         self.in_stat_report = true; // get_attack() may run Lua that creates messages
@@ -7793,6 +7867,7 @@ impl Duel {
             }
         }
         self.report_card_states();
+        self.report_board_state();
         self.in_stat_report = false;
     }
 
@@ -9399,6 +9474,65 @@ mod tests {
         assert_eq!((d.card_count(), d.flags()), (1, 7));
         assert_eq!(d.player_config(Player::Two).life_points, 4000);
         assert_eq!(d.player_config(Player::One).life_points, 8000);
+    }
+
+    #[test]
+    fn the_board_report_marks_script_effects_and_the_summon_count() {
+        use std::{cell::RefCell, rc::Rc};
+        let mut d = Duel::builder(NoHost)
+            .seed([1, 2, 3, 4])
+            .card(NewCard {
+                team: Player::One,
+                duelist: 0,
+                controller: Player::One,
+                code: 1,
+                location: Location::MZONE,
+                sequence: 0,
+                position: Position::FACEUP_ATTACK,
+            })
+            .build()
+            .unwrap();
+        let seen = Rc::new(RefCell::new(Vec::<BoardState>::new()));
+        let sink = seen.clone();
+        d.set_board_state_handler(Some(Box::new(move |b: &BoardState| {
+            sink.borrow_mut().push(*b)
+        })));
+        let report = |d: &mut Duel| {
+            d.send_msg(&[0]);
+            seen.borrow_mut().drain(..).collect::<Vec<_>>()
+        };
+        let first = report(&mut d);
+        assert_eq!(first.len(), 1, "the first report is unconditional");
+        assert!(!first[0].nodes);
+        assert!(report(&mut d).is_empty(), "nothing changed");
+
+        let h = d.cards[0].lua.clone();
+        d.lua_mut().set_global_object("c", &h);
+        // An effect that changes no shown value.
+        let src = "local e = Effect.CreateEffect(c); e:SetType(1); e:SetCode(14); c:RegisterEffect(e) kept = e";
+        assert!(d.load_script("=node", src.as_bytes()));
+        let added = report(&mut d);
+        assert_eq!(added.len(), 1);
+        assert!(added[0].nodes);
+        assert!(d.load_script("=reset", b"kept:Reset()"));
+        let removed = report(&mut d);
+        assert!(removed.len() == 1 && removed[0].nodes, "{removed:?}");
+        // A flag effect is script bookkeeping, not a node.
+        assert!(d.load_script("=flag", b"c:RegisterFlagEffect(1,0,0,1)"));
+        assert!(report(&mut d).is_empty());
+        // An effect registered while the card initializes is not one either.
+        d.cards[0].status |= c::STATUS_INITIALIZING as u32;
+        assert!(d.load_script("=init", src.as_bytes()));
+        assert!(report(&mut d).is_empty());
+        d.cards[0].status &= !(c::STATUS_INITIALIZING as u32);
+
+        // A used Normal Summon is reported without a node.
+        let before = first[0].players[0].summons_left;
+        d.core.summoning.summon_count[0] += 1;
+        let used = report(&mut d);
+        assert_eq!(used.len(), 1);
+        assert!(!used[0].nodes);
+        assert_eq!(used[0].players[0].summons_left + 1, before);
     }
 
     /// The player query reads the player effects the scripts check: a field effect with the player-target flag

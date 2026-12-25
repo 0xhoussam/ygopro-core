@@ -74,6 +74,11 @@ pub const QUERY_EFFECT_FLAGS: u32 = 0x0800_0000;
 /// Fork extension (md): a u32, the code of the card whose effects this one holds by
 /// `Card.CopyEffect` (the latest copy still in place; 0 for none).
 pub const QUERY_EFFECT_ID: u32 = 0x1000_0000;
+/// Fork extension (md A26), the board relations the md client's affect icons show: a `u32` mask of the zones the
+/// card's `EFFECT_DISABLE_FIELD` closes (the bits of the field's disabled mask, seat 0 low), a `u8` that is 1 for
+/// a set Spell / Trap that effects forbid to activate, a `u32` count and that many info locations of the cards
+/// whose field effects change this monster's ATK or DEF now.
+pub const QUERY_MD_LINKS: u32 = 0x2000_0000;
 const QUERY_END: u32 = 0x8000_0000; // `c::QUERY_END` does not fit the macro's cast lint-free; same value.
 #[allow(clippy::cast_possible_truncation)]
 const LOCATION_MZONE: u8 = c::LOCATION_MZONE as u8;
@@ -472,6 +477,7 @@ impl Card {
         effect_flags: u32,
         effect_id: u32,
         targets: &[&Card],
+        links: (u32, bool, &[&Card]),
         materials: &[u32],
         w: &mut Writer,
     ) {
@@ -594,6 +600,17 @@ impl Card {
         }
         field32(w, QUERY_EFFECT_FLAGS, effect_flags);
         field32(w, QUERY_EFFECT_ID, effect_id);
+        if flags & QUERY_MD_LINKS != 0 {
+            let (closed, sealed, sources) = links;
+            w.u16((13 + sources.len() * 10) as u16)
+                .u32(QUERY_MD_LINKS)
+                .u32(closed)
+                .u8(u8::from(sealed))
+                .u32(sources.len() as u32);
+            for s in sources {
+                s.write_info_location(w);
+            }
+        }
         if flags & QUERY_IS_HIDDEN != 0 {
             w.u16(5).u32(QUERY_IS_HIDDEN).u8(props.4 .2);
         }
@@ -742,6 +759,7 @@ mod tests {
             0,
             0,
             &[],
+            (0, false, &[]),
             &[],
             &mut w,
         );

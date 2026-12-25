@@ -409,3 +409,76 @@ fn a_player_effect_lets_monsters_attack_from_defense() {
     );
     assert_eq!(ran(&mut d), 1);
 }
+
+/// The `QUERY_MD_LINKS` answer of `c0`'s or `c1`'s zone: closed zones, sealed, source sequences.
+fn links(d: &mut Duel, location: u8, sequence: u32) -> (u32, bool, Vec<(u8, u32)>) {
+    let q = d
+        .query_card(0, u32::from(location), sequence, crate::card::QUERY_MD_LINKS)
+        .expect("a card");
+    let u32_at = |i: usize| u32::from_le_bytes(q[i..i + 4].try_into().unwrap());
+    let at = (0..q.len() - 4)
+        .find(|&i| u32_at(i) == crate::card::QUERY_MD_LINKS)
+        .expect("the links field");
+    let n = u32_at(at + 9) as usize;
+    let sources = (0..n)
+        .map(|k| (q[at + 13 + k * 10 + 1], u32_at(at + 13 + k * 10 + 2)))
+        .collect();
+    (u32_at(at + 4), q[at + 8] != 0, sources)
+}
+
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn the_md_links_name_field_stat_sources_and_closed_zones() {
+    let mut d = at_startup(
+        Location::MZONE,
+        &format!(
+            "local e = effect({FIELD}, {atk}); e:SetRange({mz}); e:SetTargetRange({mz}, 0); e:SetValue(400)
+             c0:RegisterEffect(e)
+             local own = effect({SINGLE}, {atk}); own:SetProperty({range}); own:SetRange({mz}); own:SetValue(100)
+             c1:RegisterEffect(own)
+             local z = effect({FIELD}, {closed}); z:SetRange({mz}); z:SetValue(0x100)
+             c0:RegisterEffect(z)",
+            atk = c::EFFECT_UPDATE_ATTACK,
+            closed = c::EFFECT_DISABLE_FIELD,
+            mz = c::LOCATION_MZONE,
+            range = 0x2_0000, // EFFECT_FLAG_SINGLE_RANGE
+        ),
+    );
+    // c0's field effect reaches itself and c1; c1's own single boost is not a source
+    assert_eq!(links(&mut d, field::MZONE, 0), (0x100, false, vec![(field::MZONE, 0)]));
+    assert_eq!(links(&mut d, field::MZONE, 3), (0, false, vec![(field::MZONE, 0)]));
+}
+
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn the_md_links_seal_a_set_card_no_activation_of_which_is_allowed() {
+    let set = |bar: &str| {
+        let mut d = play(
+            1,
+            Location::SZONE,
+            Position::FACEDOWN_DEFENSE,
+            &format!(
+                "local a = effect({act}, {chain}); c0:RegisterEffect(a)
+                 {bar}",
+                act = c::EFFECT_TYPE_ACTIVATE,
+                chain = c::EVENT_FREE_CHAIN,
+            ),
+            &[],
+            0,
+        );
+        links(&mut d, field::SZONE, 0).1
+    };
+    assert!(!set(""));
+    assert!(set(&format!(
+        "local b = effect({FIELD}, {}); b:SetProperty({}); b:SetTargetRange(1, 1); b:SetValue(1)
+         Duel.RegisterEffect(b, 0)",
+        c::EFFECT_CANNOT_ACTIVATE,
+        0x800, // EFFECT_FLAG_PLAYER_TARGET
+    )));
+}

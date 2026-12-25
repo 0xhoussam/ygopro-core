@@ -7221,6 +7221,88 @@ impl Duel {
                     .is_none())
     }
 
+    /// Fork extension, `QUERY_MD_LINKS` (md A26): the zones the card closes, whether a set Spell / Trap is
+    /// forbidden to activate, and the cards whose field effects change this monster's ATK or DEF (itself included
+    /// when its own field effect reaches it; single and equip effects are not listed). Read-only.
+    fn query_md_links(&mut self, id: CardId) -> (u32, bool, Vec<CardId>) {
+        use crate::types::constants as c;
+        let mut closed = 0;
+        for e in self.filter_field_effect(c::EFFECT_DISABLE_FIELD) {
+            if self.effect_get_handler(e) == Some(id) {
+                closed |= self.effect_get_value(e, None, &[]) as i32 as u32;
+            }
+        }
+        closed &= 0xff7f_ff7f;
+        let (loc, up, status) = {
+            let k = &self.cards[id.0 as usize];
+            (k.location, u64::from(k.position) & c::POS_FACEUP != 0, u64::from(k.status))
+        };
+        let mut sealed = false;
+        if loc == field::SZONE && !up {
+            sealed = status & c::STATUS_FORBIDDEN != 0
+                || self
+                    .card_is_affected_by_effect(id, c::EFFECT_CANNOT_TRIGGER as u32)
+                    .is_some();
+            let activations: Vec<crate::ids::EffectId> = self.cards[id.0 as usize]
+                .effects
+                .field
+                .0
+                .iter()
+                .map(|&(_, e)| e)
+                .filter(|e| self.effects[e.0 as usize].kind & c::EFFECT_TYPE_ACTIVATE as u16 != 0)
+                .collect();
+            if let Some(player) = self.cards[id.0 as usize].controller.map(Player::id) {
+                for e in activations {
+                    for bar in self.filter_player_effect(player, c::EFFECT_CANNOT_ACTIVATE) {
+                        sealed |= self.effect_check_value_condition(
+                            bar,
+                            &[
+                                crate::effects::CArg::Effect(Some(e)),
+                                crate::effects::CArg::Int(i64::from(player)),
+                            ],
+                        );
+                    }
+                }
+            }
+        }
+        let mut sources = Vec::new();
+        if loc == field::MZONE && up && u64::from(self.card_get_type(id)) & c::TYPE_MONSTER != 0 {
+            for code in [
+                c::EFFECT_UPDATE_ATTACK,
+                c::EFFECT_UPDATE_DEFENSE,
+                c::EFFECT_SET_ATTACK,
+                c::EFFECT_SET_DEFENSE,
+                c::EFFECT_SET_ATTACK_FINAL,
+                c::EFFECT_SET_DEFENSE_FINAL,
+                c::EFFECT_SET_BASE_ATTACK,
+                c::EFFECT_SET_BASE_DEFENSE,
+            ] {
+                for e in self.filter_effect(id, code as u32) {
+                    let kind = self.effects[e.0 as usize].kind;
+                    if kind & c::EFFECT_TYPE_FIELD as u16 == 0 || kind & c::EFFECT_TYPE_EQUIP as u16 != 0 {
+                        continue;
+                    }
+                    let Some(h) = self.effect_get_handler(e) else {
+                        continue;
+                    };
+                    let k = &self.cards[h.0 as usize];
+                    if (k.location != field::MZONE && k.location != field::SZONE)
+                        || u64::from(k.position) & c::POS_FACEUP == 0
+                        || sources.contains(&h)
+                    {
+                        continue;
+                    }
+                    let adds = code == c::EFFECT_UPDATE_ATTACK || code == c::EFFECT_UPDATE_DEFENSE;
+                    if adds && self.effect_get_value(e, Some(id), &[]) == 0 {
+                        continue;
+                    }
+                    sources.push(h);
+                }
+            }
+        }
+        (closed, sealed, sources)
+    }
+
     /// Fork extension, `QUERY_EFFECT_ID` (md): the source code of the newest `copy_effect` whose effects the card
     /// still holds.
     fn query_effect_id(&self, id: CardId) -> u32 {
@@ -7397,6 +7479,11 @@ impl Duel {
         } else {
             0
         };
+        let (closed, sealed, sources) = if flags & crate::card::QUERY_MD_LINKS != 0 {
+            self.query_md_links(id)
+        } else {
+            (0, false, Vec::new())
+        };
         let props = self.query_props(id, flags);
         let qtype = self.query_type(id);
         self.cards[id.0 as usize].write_infos(
@@ -7419,6 +7506,11 @@ impl Duel {
                 .iter()
                 .map(|t| &self.cards[t.0 as usize])
                 .collect::<Vec<_>>(),
+            (
+                closed,
+                sealed,
+                &sources.iter().map(|t| &self.cards[t.0 as usize]).collect::<Vec<_>>(),
+            ),
             &self.cards[id.0 as usize]
                 .xyz_materials
                 .iter()
@@ -7546,6 +7638,14 @@ impl Duel {
                 } else {
                     std::collections::HashMap::new()
                 };
+            let links: std::collections::HashMap<CardId, (u32, bool, Vec<CardId>)> =
+                if flags & crate::card::QUERY_MD_LINKS != 0 {
+                    ids.iter()
+                        .map(|&id| (id, self.query_md_links(id)))
+                        .collect()
+                } else {
+                    std::collections::HashMap::new()
+                };
             let stats: std::collections::HashMap<CardId, [i32; 6]> = ids
                 .into_iter()
                 .filter_map(|id| self.query_stats(id).map(|s| (id, s)))
@@ -7572,6 +7672,13 @@ impl Duel {
                         .iter()
                         .map(|t| &self.cards[t.0 as usize])
                         .collect::<Vec<_>>(),
+                    (
+                        links.get(&id).map_or(0, |l| l.0),
+                        links.get(&id).is_some_and(|l| l.1),
+                        &links.get(&id).map_or_else(Vec::new, |l| {
+                            l.2.iter().map(|t| &self.cards[t.0 as usize]).collect()
+                        }),
+                    ),
                     &self.cards[id.0 as usize]
                         .xyz_materials
                         .iter()

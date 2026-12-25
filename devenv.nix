@@ -17,9 +17,16 @@
     # `cargo clippy` / `cargo fmt` / `cargo miri`: nixpkgs ships none of these
     # against the profile's rustc, so the devenv shell uses fenix's nightly
     # toolchain (cargo, rustc, clippy, rustfmt and miri all from one build).
-    # Note: inside `devenv shell` this toolchain shadows the profile's cargo,
-    # so builds made here recompile under a different rustc.
-    inputs.fenix.packages.${pkgs.system}.latest.toolchain
+    # Combined with the prebuilt std of wasm32-unknown-unknown: the freestanding
+    # build (scripts/build-wasm-freestanding.sh) compiles for that target
+    # without -Zbuild-std, and a bare fenix toolchain carries std for the host
+    # only. Note: inside `devenv shell` this toolchain shadows the profile's
+    # cargo, so builds made here recompile under a different rustc.
+    (inputs.fenix.packages.${pkgs.system}.combine [
+      inputs.fenix.packages.${pkgs.system}.latest.toolchain
+      inputs.fenix.packages.${pkgs.system}.targets.wasm32-unknown-unknown.latest.rust-std
+    ])
+    pkgs.cargo-fuzz # the fuzz driver: fenix ships no cargo subcommand
     pkgs.valgrind # memory checking the C Lua FFI and the oracle harness
   ];
 

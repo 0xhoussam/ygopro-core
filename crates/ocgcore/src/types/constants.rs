@@ -309,6 +309,22 @@ pub const MSG_BATTLE_STEP: u64 = 200;
 /// fewer than it asked for, while a summon was otherwise possible. `u8` chain link. Sent at most
 /// once per link. Upstream: none.
 pub const MSG_NO_CANDIDATE: u64 = 201;
+/// Fork extension (md, duels with [`DUEL_MD_CHAIN_EFFECT`]): which effect the link just announced
+/// by `MSG_CHAINING` is. `u8` chain link, `u8` class ([`CHAIN_EFFECT_ACTIVATE`] ..
+/// [`CHAIN_EFFECT_PENDULUM`]), `u8` ordinal: its place, by description in registration order,
+/// among the card's own effects of that class (0 for an effect the card did not register itself).
+/// Upstream: none.
+pub const MSG_CHAIN_EFFECT: u64 = 202;
+/// `MSG_CHAIN_EFFECT`: a card activation (`EFFECT_TYPE_ACTIVATE`).
+pub const CHAIN_EFFECT_ACTIVATE: u8 = 0;
+/// `MSG_CHAIN_EFFECT`: a Trigger or Flip effect of a card on the field.
+pub const CHAIN_EFFECT_FIELD_TRIGGER: u8 = 1;
+/// `MSG_CHAIN_EFFECT`: any effect activated from off the field (hand, GY, banished, Deck).
+pub const CHAIN_EFFECT_OFF_FIELD: u8 = 2;
+/// `MSG_CHAIN_EFFECT`: an Ignition or Quick effect of a card on the field.
+pub const CHAIN_EFFECT_FIELD: u8 = 3;
+/// `MSG_CHAIN_EFFECT`: an Ignition or Quick effect of a card in a Pendulum Zone.
+pub const CHAIN_EFFECT_PENDULUM: u8 = 4;
 /// `MSG_BATTLE_STEP`: the Damage Step's "before damage calculation" (`EVENT_BATTLE_CONFIRM` is raised next).
 pub const BATTLE_STEP_BEFORE_CALC: u8 = 2;
 /// `MSG_BATTLE_STEP`: the Damage Step's damage calculation (`PHASE_DAMAGE_CAL` begins).
@@ -433,6 +449,8 @@ pub const DUEL_TCG_SEGOC_FIRSTTRIGGER: u64 = 0x200000000;
 pub const DUEL_TCG_FAST_EFFECT_IGNITION: u64 = 0x400000000;
 pub const DUEL_EXTRA_DECK_RITUAL: u64 = 0x800000000;
 pub const DUEL_NORMAL_SUMMON_FACEUP_DEF: u64 = 0x1000000000;
+/// Fork extension (md): send [`MSG_CHAIN_EFFECT`] after each `MSG_CHAINING`. Upstream: none.
+pub const DUEL_MD_CHAIN_EFFECT: u64 = 1 << 62;
 pub const DUEL_MODE_SPEED: u64 = (DUEL_3_COLUMNS_FIELD
     | DUEL_NO_MAIN_PHASE_2
     | DUEL_TRAP_MONSTERS_NOT_USE_ZONE

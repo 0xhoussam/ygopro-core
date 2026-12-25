@@ -2559,6 +2559,15 @@ impl Duel {
                     w.u8(info.0).u8(info.1).u32(info.2).u32(info.3);
                     w.u8(tc).u8(tl as u8).u32(ts).u64(description).u32(depth);
                 });
+                if self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
+                    let (class, ordinal) = self.chain_effect(e, handler, tl);
+                    emit!(self, |w| {
+                        w.u8(c::MSG_CHAIN_EFFECT as u8)
+                            .u8(depth as u8)
+                            .u8(class)
+                            .u8(ordinal);
+                    });
+                }
                 self.clear_chain_limit();
                 let mut ctype = self.card_get_type(handler);
                 if u64::from(ctype) & (c::TYPE_TRAP | c::TYPE_MONSTER)
@@ -3393,5 +3402,109 @@ impl Duel {
             }
             _ => Flow::Done,
         }
+    }
+}
+
+impl Duel {
+    /// The class and ordinal of `MSG_CHAIN_EFFECT` for the effect `e` of `handler`, activated at
+    /// `location`. Read-only.
+    fn chain_effect(&self, e: EffectId, handler: CardId, location: u16) -> (u8, u8) {
+        let kind = u64::from(self.effects[e.0 as usize].kind);
+        let card = &self.cards[handler.0 as usize];
+        let location = u64::from(location);
+        let class = if kind & c::EFFECT_TYPE_ACTIVATE != 0 {
+            c::CHAIN_EFFECT_ACTIVATE
+        } else if location & (c::LOCATION_MZONE | c::LOCATION_SZONE) == 0 {
+            c::CHAIN_EFFECT_OFF_FIELD
+        } else if kind & TRIGGERS != 0 {
+            c::CHAIN_EFFECT_FIELD_TRIGGER
+        } else if location == c::LOCATION_SZONE && card.pzone {
+            c::CHAIN_EFFECT_PENDULUM
+        } else {
+            c::CHAIN_EFFECT_FIELD
+        };
+        let mut own: Vec<(u32, u64)> = [&card.effects.single, &card.effects.field]
+            .into_iter()
+            .flat_map(|x| x.0.iter())
+            .map(|&(_, id)| &self.effects[id.0 as usize])
+            .filter(|d| {
+                d.flag[0] & INITIAL != 0 && in_class(d.kind.into(), d.range.into(), class)
+            })
+            .map(|d| (d.initial_id, d.description))
+            .collect();
+        own.sort_unstable_by_key(|x| x.0);
+        let mut seen = Vec::new();
+        for (_, description) in own {
+            if !seen.contains(&description) {
+                seen.push(description);
+            }
+        }
+        let description = self.effects[e.0 as usize].description;
+        let ordinal = seen.iter().position(|&d| d == description).unwrap_or(0);
+        (class, u8::try_from(ordinal).unwrap_or(u8::MAX))
+    }
+}
+
+/// `EFFECT_FLAG_INITIAL`: registered by the card's own `initial_effect`.
+const INITIAL: u32 = 0x1;
+
+/// The effect types that answer an event by themselves.
+const TRIGGERS: u64 = c::EFFECT_TYPE_TRIGGER_O | c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_FLIP;
+
+/// The locations off the field a card can activate from.
+const OFF_FIELD: u64 =
+    c::LOCATION_HAND | c::LOCATION_GRAVE | c::LOCATION_REMOVED | c::LOCATION_DECK | c::LOCATION_EXTRA;
+
+/// Whether a card's effect of type `kind` and range `range` can chain as class `class`. A
+/// Trigger effect of the card itself has no range: it may resolve on the field or off it.
+fn in_class(kind: u64, range: u64, class: u8) -> bool {
+    if kind & c::EFFECT_TYPE_ACTIVATE != 0 {
+        return class == c::CHAIN_EFFECT_ACTIVATE;
+    }
+    let actions = TRIGGERS | c::EFFECT_TYPE_IGNITION | c::EFFECT_TYPE_QUICK_O | c::EFFECT_TYPE_QUICK_F;
+    if kind & actions == 0 {
+        return false;
+    }
+    let trigger = kind & TRIGGERS != 0;
+    if trigger && kind & c::EFFECT_TYPE_SINGLE != 0 {
+        return matches!(class, c::CHAIN_EFFECT_FIELD_TRIGGER | c::CHAIN_EFFECT_OFF_FIELD);
+    }
+    match class {
+        c::CHAIN_EFFECT_OFF_FIELD => range & OFF_FIELD != 0,
+        c::CHAIN_EFFECT_FIELD_TRIGGER => trigger && range & OFF_FIELD != range,
+        c::CHAIN_EFFECT_FIELD => !trigger && range & (c::LOCATION_MZONE | c::LOCATION_SZONE | c::LOCATION_FZONE) != 0,
+        c::CHAIN_EFFECT_PENDULUM => !trigger && range & c::LOCATION_PZONE != 0,
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod chain_effect_tests {
+    use super::{c, in_class};
+
+    /// The classes of `MSG_CHAIN_EFFECT`: by type, then by where the effect can be used from.
+    #[test]
+    fn an_effect_belongs_to_the_classes_it_can_chain_as() {
+        let of = |(kind, range): (u64, u64)| -> Vec<u8> {
+            (0..=c::CHAIN_EFFECT_PENDULUM)
+                .filter(|&k| in_class(kind, range, k))
+                .collect()
+        };
+        let quick = (c::EFFECT_TYPE_QUICK_O, c::LOCATION_MZONE);
+        assert_eq!(of(quick), [c::CHAIN_EFFECT_FIELD]);
+        let hand = (c::EFFECT_TYPE_IGNITION, c::LOCATION_HAND);
+        assert_eq!(of(hand), [c::CHAIN_EFFECT_OFF_FIELD]);
+        let scale = (c::EFFECT_TYPE_IGNITION, c::LOCATION_PZONE);
+        assert_eq!(of(scale), [c::CHAIN_EFFECT_PENDULUM]);
+        let trigger = (c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_TRIGGER_O, c::LOCATION_MZONE);
+        assert_eq!(of(trigger), [c::CHAIN_EFFECT_FIELD_TRIGGER]);
+        let own = (c::EFFECT_TYPE_SINGLE | c::EFFECT_TYPE_TRIGGER_F, 0);
+        assert_eq!(
+            of(own),
+            [c::CHAIN_EFFECT_FIELD_TRIGGER, c::CHAIN_EFFECT_OFF_FIELD]
+        );
+        let activate = (c::EFFECT_TYPE_ACTIVATE, 0);
+        assert_eq!(of(activate), [c::CHAIN_EFFECT_ACTIVATE]);
+        assert!(of((c::EFFECT_TYPE_SINGLE, 0)).is_empty());
     }
 }

@@ -411,7 +411,7 @@ fn a_player_effect_lets_monsters_attack_from_defense() {
 }
 
 /// The `QUERY_MD_LINKS` answer of `c0`'s or `c1`'s zone: closed zones, sealed, source sequences.
-fn links(d: &mut Duel, location: u8, sequence: u32) -> (u32, bool, Vec<(u8, u32)>) {
+fn links(d: &mut Duel, location: u8, sequence: u32) -> (u32, u8, Vec<(u8, u32)>) {
     let q = d
         .query_card(0, u32::from(location), sequence, crate::card::QUERY_MD_LINKS)
         .expect("a card");
@@ -423,7 +423,7 @@ fn links(d: &mut Duel, location: u8, sequence: u32) -> (u32, bool, Vec<(u8, u32)
     let sources = (0..n)
         .map(|k| (q[at + 13 + k * 10 + 1], u32_at(at + 13 + k * 10 + 2)))
         .collect();
-    (u32_at(at + 4), q[at + 8] != 0, sources)
+    (u32_at(at + 4), q[at + 8], sources)
 }
 
 #[test]
@@ -448,8 +448,33 @@ fn the_md_links_name_field_stat_sources_and_closed_zones() {
         ),
     );
     // c0's field effect reaches itself and c1; c1's own single boost is not a source
-    assert_eq!(links(&mut d, field::MZONE, 0), (0x100, false, vec![(field::MZONE, 0)]));
-    assert_eq!(links(&mut d, field::MZONE, 3), (0, false, vec![(field::MZONE, 0)]));
+    assert_eq!(links(&mut d, field::MZONE, 0), (0x100, 0, vec![(field::MZONE, 0)]));
+    assert_eq!(links(&mut d, field::MZONE, 3), (0, 0, vec![(field::MZONE, 0)]));
+}
+
+/// The sealed bits of a set card in `c0`'s Spell & Trap Zone under the locks `script` puts up, the card's own
+/// type being `kind`.
+fn sealed(kind: u64, script: &str) -> u8 {
+    let mut d = play(
+        1,
+        Location::SZONE,
+        Position::FACEDOWN_DEFENSE,
+        &format!(
+            "local a = effect({act}, {chain}); c0:RegisterEffect(a)
+             {script}",
+            act = c::EFFECT_TYPE_ACTIVATE,
+            chain = c::EVENT_FREE_CHAIN,
+        ),
+        &[],
+        0,
+    );
+    d.cards[0].data.card_type = kind as u32;
+    let got = links(&mut d, field::SZONE, 0).1;
+    // Asked again, the same: the card is as it was.
+    assert_eq!(links(&mut d, field::SZONE, 0).1, got);
+    assert_eq!(d.cards[0].data.code, 1);
+    assert_eq!(d.cards[0].data.card_type, kind as u32);
+    got
 }
 
 #[test]
@@ -457,28 +482,56 @@ fn the_md_links_name_field_stat_sources_and_closed_zones() {
     miri,
     ignore = "creates a Lua state: Miri cannot execute the C Lua library"
 )]
-fn the_md_links_seal_a_set_card_no_activation_of_which_is_allowed() {
-    let set = |bar: &str| {
-        let mut d = play(
-            1,
-            Location::SZONE,
-            Position::FACEDOWN_DEFENSE,
-            &format!(
-                "local a = effect({act}, {chain}); c0:RegisterEffect(a)
-                 {bar}",
-                act = c::EFFECT_TYPE_ACTIVATE,
-                chain = c::EVENT_FREE_CHAIN,
-            ),
-            &[],
-            0,
-        );
-        links(&mut d, field::SZONE, 0).1
+fn a_lock_on_every_set_card_is_told_to_both_players() {
+    use crate::card::{MD_SEALED as OWN, MD_SEALED_PUBLIC as PUBLIC};
+    let kinds = [c::TYPE_SPELL, c::TYPE_TRAP, c::TYPE_TRAP | c::TYPE_COUNTER, c::TYPE_SPELL | c::TYPE_QUICKPLAY];
+    // From a monster: a `CANNOT_TRIGGER` on face-down cards, and a `CANNOT_ACTIVATE` judging the activation.
+    let trigger = format!(
+        "local b = Effect.CreateEffect(c1); b:SetType({FIELD}); b:SetCode({}); b:SetProperty({})
+         b:SetRange({mz}); b:SetTargetRange({sz}, {sz}); b:SetTarget(function(e, c) return c:IsFacedown() end)
+         c1:RegisterEffect(b)",
+        c::EFFECT_CANNOT_TRIGGER,
+        0x100, // EFFECT_FLAG_SET_AVAILABLE
+        mz = c::LOCATION_MZONE,
+        sz = c::LOCATION_SZONE,
+    );
+    let bar = |value: &str| {
+        format!(
+            "local b = Effect.CreateEffect(c1); b:SetType({FIELD}); b:SetCode({}); b:SetProperty({})
+             b:SetRange({mz}); b:SetTargetRange(1, 1); b:SetValue({value})
+             c1:RegisterEffect(b)",
+            c::EFFECT_CANNOT_ACTIVATE,
+            0x800, // EFFECT_FLAG_PLAYER_TARGET
+            mz = c::LOCATION_MZONE,
+        )
     };
-    assert!(!set(""));
-    assert!(set(&format!(
-        "local b = effect({FIELD}, {}); b:SetProperty({}); b:SetTargetRange(1, 1); b:SetValue(1)
-         Duel.RegisterEffect(b, 0)",
-        c::EFFECT_CANNOT_ACTIVATE,
-        0x800, // EFFECT_FLAG_PLAYER_TARGET
-    )));
+    let set = bar(&format!(
+        "function(e, re) return re:IsHasType({}) and re:GetHandler():IsFacedown() end",
+        c::EFFECT_TYPE_ACTIVATE
+    ));
+    let traps = bar(&format!("function(e, re) return re:GetHandler():IsType({}) end", c::TYPE_TRAP));
+    let by_name = bar("function(e, re) return re:GetHandler():IsCode(1) end");
+    for kind in kinds {
+        assert_eq!(sealed(kind, ""), 0);
+        assert_eq!(sealed(kind, &trigger), OWN | PUBLIC, "{kind:#x}");
+        assert_eq!(sealed(kind, &set), OWN | PUBLIC, "{kind:#x}");
+        // A lock that reads the card is its owner's alone to see.
+        let own = if kind & c::TYPE_TRAP != 0 { OWN } else { 0 };
+        assert_eq!(sealed(kind, &traps), own, "{kind:#x}");
+        assert_eq!(sealed(kind, &by_name), OWN, "{kind:#x}");
+    }
+    // The card's own restriction is its owner's alone too.
+    let own = format!(
+        "local b = effect({SINGLE}, {}); c0:RegisterEffect(b)",
+        c::EFFECT_CANNOT_TRIGGER
+    );
+    assert_eq!(sealed(c::TYPE_TRAP, &own), OWN);
+    // A negated lock is no lock.
+    let negated = format!(
+        "{trigger}
+         local n = effect({SINGLE}, {}); c1:RegisterEffect(n)
+         function startup() Duel.AdjustInstantly(c1) end",
+        c::EFFECT_DISABLE
+    );
+    assert_eq!(sealed(c::TYPE_TRAP, &negated), 0);
 }

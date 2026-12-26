@@ -94,7 +94,7 @@ impl EffectContainer {
 }
 
 impl Duel {
-    fn eflag(&self, e: EffectId, f: u32) -> bool {
+    pub(crate) fn eflag(&self, e: EffectId, f: u32) -> bool {
         self.effects[e.0 as usize].flag[0] & f != 0
     }
 

@@ -75,10 +75,15 @@ pub const QUERY_EFFECT_FLAGS: u32 = 0x0800_0000;
 /// `Card.CopyEffect` (the latest copy still in place; 0 for none).
 pub const QUERY_EFFECT_ID: u32 = 0x1000_0000;
 /// Fork extension (md A26), the board relations the md client's affect icons show: a `u32` mask of the zones the
-/// card's `EFFECT_DISABLE_FIELD` closes (the bits of the field's disabled mask, seat 0 low), a `u8` that is 1 for
-/// a set Spell / Trap that effects forbid to activate, a `u32` count and that many info locations of the cards
+/// card's `EFFECT_DISABLE_FIELD` closes (the bits of the field's disabled mask, seat 0 low), a `u8` of
+/// [`MD_SEALED`] | [`MD_SEALED_PUBLIC`] for a set Spell / Trap, a `u32` count and that many info locations of the cards
 /// whose field effects change this monster's ATK or DEF now.
 pub const QUERY_MD_LINKS: u32 = 0x2000_0000;
+/// `QUERY_MD_LINKS`: effects forbid to activate this set card. Depends on which card it is: its owner's to see.
+pub const MD_SEALED: u8 = 1;
+/// `QUERY_MD_LINKS` (md A28): the locks on the field forbid activating the set card in this zone whatever card it
+/// is, so either player may be told.
+pub const MD_SEALED_PUBLIC: u8 = 2;
 const QUERY_END: u32 = 0x8000_0000; // `c::QUERY_END` does not fit the macro's cast lint-free; same value.
 #[allow(clippy::cast_possible_truncation)]
 const LOCATION_MZONE: u8 = c::LOCATION_MZONE as u8;
@@ -477,7 +482,7 @@ impl Card {
         effect_flags: u32,
         effect_id: u32,
         targets: &[&Card],
-        links: (u32, bool, &[&Card]),
+        links: (u32, u8, &[&Card]),
         materials: &[u32],
         w: &mut Writer,
     ) {
@@ -605,7 +610,7 @@ impl Card {
             w.u16((13 + sources.len() * 10) as u16)
                 .u32(QUERY_MD_LINKS)
                 .u32(closed)
-                .u8(u8::from(sealed))
+                .u8(sealed)
                 .u32(sources.len() as u32);
             for s in sources {
                 s.write_info_location(w);
@@ -759,7 +764,7 @@ mod tests {
             0,
             0,
             &[],
-            (0, false, &[]),
+            (0, 0, &[]),
             &[],
             &mut w,
         );

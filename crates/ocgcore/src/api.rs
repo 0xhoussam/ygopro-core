@@ -371,6 +371,7 @@ impl DuelBuilder {
             last_request: None,
             proc: crate::processor::Processor::default(),
             infos: crate::processor::Infos::default(),
+            md_probe: None,
             core: crate::processor::Core::new(),
             events: crate::chain::EventQueues::default(),
             unported_calls: Vec::new(),
@@ -442,6 +443,8 @@ pub struct Duel {
     pub(crate) proc: crate::processor::Processor,
     pub(crate) infos: crate::processor::Infos,
     pub(crate) core: crate::processor::Core,
+    /// The synthetic activation of [`Duel::query_md_sealed_public`], made on its first use.
+    md_probe: Option<crate::ids::EffectId>,
     /// The event queues. Upstream: the `event_list`s of `core`.
     pub(crate) events: crate::chain::EventQueues,
     /// Upstream script functions a script called that are not ported; the duel stops on them.
@@ -7221,10 +7224,129 @@ impl Duel {
                     .is_none())
     }
 
+    /// Fork extension, `QUERY_MD_LINKS` (md A28): whether the locks on the field forbid activating the set card
+    /// in `id`'s Spell / Trap Zone whatever card it is, so the answer may be told to a player who does not see it.
+    /// The card is asked about with its identity blanked: as a bare card of each Spell / Trap kind that can sit in
+    /// its zone, with a synthetic activation as `re`, against every lock that is not its own. Only "forbidden for
+    /// all of them" is `true`. Immunity and a declared name (`STATUS_FORBIDDEN`) are not looked at: both may
+    /// depend on the card. The card is put back as it was.
+    fn query_md_sealed_public(&mut self, id: CardId) -> bool {
+        use crate::types::constants as c;
+        let (sequence, player) = {
+            let k = &self.cards[id.0 as usize];
+            (k.sequence, k.controller.map(Player::id))
+        };
+        let Some(player) = player else {
+            return false;
+        };
+        let spell = c::TYPE_SPELL as u32;
+        let trap = c::TYPE_TRAP as u32;
+        let kinds: &[u32] = if sequence == 5 {
+            &[spell | c::TYPE_FIELD as u32]
+        } else {
+            &[
+                spell,
+                spell | c::TYPE_QUICKPLAY as u32,
+                spell | c::TYPE_CONTINUOUS as u32,
+                spell | c::TYPE_EQUIP as u32,
+                spell | c::TYPE_RITUAL as u32,
+                trap,
+                trap | c::TYPE_CONTINUOUS as u32,
+                trap | c::TYPE_COUNTER as u32,
+            ]
+        };
+        let probe = self.md_probe_activation(id);
+        let (data, status) = {
+            let k = &mut self.cards[id.0 as usize];
+            let saved = (std::mem::take(&mut k.data), k.status);
+            k.status &= !(c::STATUS_FORBIDDEN as u32);
+            saved
+        };
+        let sealed = kinds.iter().all(|&kind| {
+            self.cards[id.0 as usize].data.card_type = kind;
+            self.md_locked_by_others(id, probe, player)
+        });
+        let k = &mut self.cards[id.0 as usize];
+        k.data = data;
+        k.status = status;
+        sealed
+    }
+
+    /// The activation [`Duel::query_md_sealed_public`] asks the locks about: one effect per duel, registered
+    /// nowhere, handled by `card` while it is asked about.
+    fn md_probe_activation(&mut self, card: CardId) -> crate::ids::EffectId {
+        use crate::types::constants as c;
+        let id = match self.md_probe {
+            Some(id) => id,
+            None => {
+                let mut e = crate::script::effect::EffectData::new(Some(card), 0);
+                e.kind = c::EFFECT_TYPE_ACTIVATE as u16;
+                e.code = c::EVENT_FREE_CHAIN as u32;
+                let id = crate::ids::EffectId(
+                    u32::try_from(self.effects.len()).expect("effect count fits u32"),
+                );
+                e.lua = self.with_state(|l| {
+                    l.register_object(crate::script::lua::ObjKind::Effect, id.0, false)
+                });
+                self.effects.push(e);
+                self.md_probe = Some(id);
+                id
+            }
+        };
+        let e = &mut self.effects[id.0 as usize];
+        e.owner = Some(card);
+        e.handler = Some(card);
+        id
+    }
+
+    /// Whether a lock that is not the card's own stops `activation`: an `EFFECT_CANNOT_TRIGGER` that reaches
+    /// `card`, or an `EFFECT_CANNOT_ACTIVATE` on its controller.
+    fn md_locked_by_others(&mut self, card: CardId, activation: crate::ids::EffectId, player: u8) -> bool {
+        use crate::types::constants as c;
+        let code = c::EFFECT_CANNOT_TRIGGER as u32;
+        let other = |d: &Duel, e| d.effect_get_owner(e) != Some(card) && d.effect_get_handler(e) != Some(card);
+        // Put on the card by another card ("that target cannot be activated").
+        for e in self.cards[card.0 as usize].effects.single.range(code) {
+            if other(self, e) && self.effect_is_available(e) {
+                return true;
+            }
+        }
+        for owner in self.cards[card.0 as usize].target_owner.clone() {
+            for e in self.cards[owner.0 as usize].effects.target.range(code) {
+                if other(self, e) && self.effect_is_available(e) && self.effect_is_target(e, card) {
+                    return true;
+                }
+            }
+        }
+        for e in self.field.effects.aura.range(code) {
+            if !self.eflag(e, crate::effect_logic::flag::PLAYER_TARGET)
+                && other(self, e)
+                && self.effect_is_target(e, card)
+                && self.effect_is_available(e)
+            {
+                return true;
+            }
+        }
+        for bar in self.filter_player_effect(player, c::EFFECT_CANNOT_ACTIVATE) {
+            if other(self, bar)
+                && self.effect_check_value_condition(
+                    bar,
+                    &[
+                        crate::effects::CArg::Effect(Some(activation)),
+                        crate::effects::CArg::Int(i64::from(player)),
+                    ],
+                )
+            {
+                return true;
+            }
+        }
+        false
+    }
+
     /// Fork extension, `QUERY_MD_LINKS` (md A26): the zones the card closes, whether a set Spell / Trap is
     /// forbidden to activate, and the cards whose field effects change this monster's ATK or DEF (itself included
     /// when its own field effect reaches it; single and equip effects are not listed). Read-only.
-    fn query_md_links(&mut self, id: CardId) -> (u32, bool, Vec<CardId>) {
+    fn query_md_links(&mut self, id: CardId) -> (u32, u8, Vec<CardId>) {
         use crate::types::constants as c;
         let mut closed = 0;
         for e in self.filter_field_effect(c::EFFECT_DISABLE_FIELD) {
@@ -7238,7 +7360,9 @@ impl Duel {
             (k.location, u64::from(k.position) & c::POS_FACEUP != 0, u64::from(k.status))
         };
         let mut sealed = false;
+        let mut public = false;
         if loc == field::SZONE && !up {
+            public = self.query_md_sealed_public(id);
             sealed = status & c::STATUS_FORBIDDEN != 0
                 || self
                     .card_is_affected_by_effect(id, c::EFFECT_CANNOT_TRIGGER as u32)
@@ -7300,6 +7424,7 @@ impl Duel {
                 }
             }
         }
+        let sealed = u8::from(sealed) * crate::card::MD_SEALED | u8::from(public) * crate::card::MD_SEALED_PUBLIC;
         (closed, sealed, sources)
     }
 
@@ -7482,7 +7607,7 @@ impl Duel {
         let (closed, sealed, sources) = if flags & crate::card::QUERY_MD_LINKS != 0 {
             self.query_md_links(id)
         } else {
-            (0, false, Vec::new())
+            (0, 0, Vec::new())
         };
         let props = self.query_props(id, flags);
         let qtype = self.query_type(id);
@@ -7638,7 +7763,7 @@ impl Duel {
                 } else {
                     std::collections::HashMap::new()
                 };
-            let links: std::collections::HashMap<CardId, (u32, bool, Vec<CardId>)> =
+            let links: std::collections::HashMap<CardId, (u32, u8, Vec<CardId>)> =
                 if flags & crate::card::QUERY_MD_LINKS != 0 {
                     ids.iter()
                         .map(|&id| (id, self.query_md_links(id)))
@@ -7674,7 +7799,7 @@ impl Duel {
                         .collect::<Vec<_>>(),
                     (
                         links.get(&id).map_or(0, |l| l.0),
-                        links.get(&id).is_some_and(|l| l.1),
+                        links.get(&id).map_or(0, |l| l.1),
                         &links.get(&id).map_or_else(Vec::new, |l| {
                             l.2.iter().map(|t| &self.cards[t.0 as usize]).collect()
                         }),

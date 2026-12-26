@@ -1,103 +1,147 @@
-# YGOPro script engine.
+# YGOPro script engine (Rust port)
 
-A bleeding-edge fork of [YGOPro core](https://github.com/Fluorohydride/ygopro) with updates to accommodate for new cards and features. It is incompatible with forks not derived from this one.
+A Rust port of the EDOPro fork of [YGOPro core](https://github.com/edo9300/ygopro-core): the Yu-Gi-Oh! duel engine, made of a state machine and a Lua card-script processor. It can be built independently of YGOPro clients and used to power server technologies.
 
-This is the core logic and lua script processor of YGOPro. It maintains a state engine with an exposed API for Lua scripts. This library can be built independently of YGOPro clients and power server technologies.
+The original C++ sources have been removed (they remain in git history).
 
-## Rust port
+## Status
 
-This repository is a Rust port of the core. The original C++ sources have been removed (they remain in git history). **It is not finished and is not a drop-in replacement**: effect shapes it does not port yet make the core stop with a loud panic (the effect-support gate) or a script error instead of guessing, and a few unported script functions are silent stubs that only record the call. `RUST_PORT_PLAN.md` is the plan and `PORT_STATUS.md` the slice-by-slice record; both describe the differential testing against the C++ core that was done before it was removed.
+**The port is unfinished and is not a drop-in replacement.** When a duel reaches something the port does not model, whether an unported effect shape or a script function that is not ported yet, the engine stops the duel instead of guessing:
 
-Workspace layout, tests and the gate are described in [`docs/RUST_PORT.md`](docs/RUST_PORT.md); memory-safety and benchmark runs are in [`docs/VERIFICATION.md`](docs/VERIFICATION.md).
+- `Duel::try_process` and `Duel::next` return an `Unsupported` error.
+- `Duel::process` panics.
+- The wasm shim logs an error and reports the duel as finished (`OCGX_Next` returns the reason).
 
-- `crates/ocgcore`: the Rust core (processor, effects, chains, Lua bridge over the bundled Lua).
-- `crates/ocg-harness`: card corpus, prompt decoding, a seeded random player and benchmarks (`duelbench`).
-- `crates/ocgcore-wasm`: the wasm shim.
-- `lua/`: the Lua submodule, compiled as C by `crates/ocgcore/build.rs`.
-- `tools/`: `fetch_corpus.sh`, constant and upstream-map generators.
+Some unported paths inside otherwise supported features fail differently: they `assert!` (a panic) or raise a Lua script error.
 
-```
-git clone --recurse-submodules <repo>        # or: git submodule update --init lua/src
-bash tools/fetch_corpus.sh                   # card scripts and database used by the harness
+In the last full-corpus audit every one of the 13,456 scripted cards played (`crates/ocg-harness/golden/audit.txt`). Each card was played on its own, so combinations of cards can still be refused.
+
+| Document | Contents |
+|---|---|
+| [`PORT_STATUS.md`](PORT_STATUS.md) | What is ported and what is not, slice by slice, and the fork extensions |
+| [`docs/RUST_PORT.md`](docs/RUST_PORT.md) | Workspace layout, build, tests, the effect-support gate |
+| [`docs/MIGRATION.md`](docs/MIGRATION.md) | Moving a client from the C API to the Rust core |
+| [`docs/VERIFICATION.md`](docs/VERIFICATION.md) | Memory-safety and benchmark runs (largely historical) |
+| [`RUST_PORT_PLAN.md`](RUST_PORT_PLAN.md) | The original plan (historical) |
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `crates/ocgcore` | The Rust core: processor, effects, chains, Lua bridge |
+| `crates/ocgcore-wasm` | The C ABI (`OCG_*` / `OCGX_*`) as a wasm module |
+| `crates/ocg-harness` | Card corpus, seeded random player, golden transcripts, `duelbench` |
+| `lua/` | Lua 5.4 submodule, compiled as C by `crates/ocgcore/build.rs` |
+| `fuzz/` | Fuzz target for the save-record decoder ([`fuzz/README.md`](fuzz/README.md)) |
+| `scripts/` | wasm build and test scripts |
+| `tools/` | Corpus fetcher, code generators, Valgrind suppressions |
+
+## Building and testing
+
+You need a Rust toolchain and a C compiler. The repository has a [devenv](https://devenv.sh) setup (`devenv shell`, or direnv) that provides a nightly Rust toolchain, Emscripten, Valgrind and `cargo-fuzz`.
+
+```sh
+git clone --recurse-submodules <repo>    # or, in a checkout: git submodule update --init lua/src
+bash tools/fetch_corpus.sh               # card scripts and database, into corpus/
+cargo build --release --workspace
 cargo test --release --workspace
 ```
 
+To check that a change did not alter duel behaviour, compare against the recorded transcripts ([`golden/README.md`](crates/ocg-harness/golden/README.md)):
+
+```sh
+cargo build --release -p ocg-harness --bin duelbench
+target/release/duelbench golden check
+```
+
+### WebAssembly
+
+Both builds are set up to run inside `devenv shell`. `build-wasm.sh` needs a nightly Rust with `rust-src`, and `emcc` on `PATH`. The freestanding script also fetches wasi-libc with `nix`, unless `WASI_LIBC` and `WASI_LIBC_DEV` are set.
+
+```sh
+scripts/build-wasm.sh build          # wasm32-unknown-emscripten (.js + .wasm); "test" runs the tests
+scripts/build-wasm-freestanding.sh   # one wasm32-unknown-unknown module with no imports
+```
+
+## Using the engine
+
+This fork extends upstream's messages and queries, so it is not wire-compatible with cores that are not derived from it (see "Fork extensions" in [`PORT_STATUS.md`](PORT_STATUS.md)).
+
+There are three interfaces to the same duel:
+
+| Interface | Use it for |
+|---|---|
+| Typed: `Duel::next` / `Duel::answer` | Rust programs. Typed requests and responses; answers are checked. Recommended. |
+| Bytes: `process` / `take_messages` / `respond` (cargo feature `byte-api`) | Hosts that read this fork's binary message format |
+| C ABI: `crates/ocgcore-wasm` | JS or C hosts, through wasm |
+
+You supply a `Host`, which looks up card data and card scripts. In outline:
+
+```rust
+use ocgcore::api::Duel;
+use ocgcore::protocol::Progress;
+
+let mut duel = Duel::builder(host)      // `host` implements `ocgcore::api::Host`
+    .seed([1, 2, 3, 4])                 // must not be all zero
+    .flags(flags)                       // duel rules
+    .card(card)                         // one `NewCard` per card
+    .build()?;
+duel.start();
+
+loop {
+    match duel.next()? {
+        Progress::Prompt { events, request } => {
+            // show `events`, then answer `request` with a `Response`
+            duel.answer(&choose(&request))?;
+        }
+        Progress::Finished { events } => break,
+    }
+}
+```
+
+Saving and restoring a duel goes through `DuelRecord` (`duel.record()` and `Duel::restore`). See [`docs/MIGRATION.md`](docs/MIGRATION.md) for the details and the known behaviour differences from C++.
+
+## C API
+
+The C API is provided by `crates/ocgcore-wasm`, which builds to a wasm module; the workspace does not build or ship a native C library. Structs, callbacks and return codes follow upstream. The definitions are in [`src/lib.rs`](crates/ocgcore-wasm/src/lib.rs). Callbacks are function pointers (from JS, table slots made with `addFunction`). Returned buffers stay valid only until the next call on the same duel.
+
+### Upstream functions
+
+| Function | Purpose |
+|---|---|
+| `void OCG_GetVersion(int* major, int* minor)` | API version; either pointer may be null |
+| `int OCG_CreateDuel(OCG_Duel* duel, const OCG_DuelOptions* options)` | Create a duel. Returns 0 on success, 1 for a null argument, 2 if the duel could not be built, 3 without a card reader, 4 without a script reader, 6 for an all-zero seed. The card reader and script reader are required and the seed must not be all zero |
+| `void OCG_DestroyDuel(OCG_Duel duel)` | Free a duel |
+| `void OCG_DuelNewCard(OCG_Duel duel, const OCG_NewCardInfo* info)` | Add a card |
+| `void OCG_StartDuel(OCG_Duel duel)` | Start, once options and cards are loaded |
+| `int OCG_DuelProcess(OCG_Duel duel)` | Run the duel: 0 ended, 1 awaiting a response, 2 continue |
+| `void* OCG_DuelGetMessage(OCG_Duel duel, uint32_t* length)` | The messages produced since the last call |
+| `void OCG_DuelSetResponse(OCG_Duel duel, const void* buffer, uint32_t length)` | Answer the pending prompt |
+| `int OCG_LoadScript(OCG_Duel duel, const char* buffer, uint32_t length, const char* name)` | Load a Lua script: 1 on success, 0 on failure. The script reader calls this to hand over a card script |
+| `uint32_t OCG_DuelQueryCount(OCG_Duel duel, uint8_t team, uint32_t loc)` | Number of cards in a location |
+| `void* OCG_DuelQuery(OCG_Duel duel, uint32_t* length, const OCG_QueryInfo* info)` | Query one card; null if there is none |
+| `void* OCG_DuelQueryLocation(OCG_Duel duel, uint32_t* length, const OCG_QueryInfo* info)` | Query every card in a location |
+| `void* OCG_DuelQueryField(OCG_Duel duel, uint32_t* length)` | Query the state of the whole field |
+
+### Fork extensions
+
+| Function | Purpose |
+|---|---|
+| `OCG_DuelSetStatChangeHandler` | Callback for monster ATK/DEF changes |
+| `OCG_DuelQueryPlayer`, `OCG_DuelQueryPlayerEx` | What a player can still summon or set this turn |
+| `OCG_DuelQueryHandPlace` | The zones a hand card's command could use |
+| `OCGX_Next`, `OCGX_Answer`, `OCGX_LastError` | The typed interface in a compact binary form (`ocgcore::protocol_wire`). Use this or the byte functions on a duel, not both |
+| `OCGX_Record`, `OCGX_Restore` | Save and restore a duel |
+
+`PORT_STATUS.md` ("Fork extensions") also lists the changes this fork makes to messages and queries.
+
+## Message format and Lua API
+
+- Message ids and other constants: `crates/ocgcore/src/types/constants.rs`. Message decoding: `crates/ocgcore/src/message/`. [YGOpen](https://github.com/DyXel/ygopen) documents the upstream message layouts.
+- Lua functions available to card scripts: `crates/ocgcore/src/script/`; `names.rs` lists every upstream script function.
+
 ## License
 
-EDOPro's core is free/libre and open source software licensed under the GNU Affero General Public License, version 3 or later. Please see [LICENSE](https://github.com/edo9300/ygopro-core/blob/master/LICENSE) and [COPYING](https://github.com/edo9300/ygopro-core/blob/master/COPYING) for more details.
+Free/libre and open source software, licensed under the GNU Affero General Public License, version 3 or later, like EDOPro's core. See [LICENSE](LICENSE) and [COPYING](COPYING).
 
 Yu-Gi-Oh! is a trademark of Shueisha and Konami. This is not affiliated with or endorsed by Shueisha or Konami.
-
-## C API for clients
-
-### Informative
-
-#### `void OCG_GetVersion(int* major, int* minor)`
-
-Writes the ocgcore API version numbers at the provided addresses if they're not NULL.
-
-### Lifecycle
-
-#### `int OCG_CreateDuel(OCG_Duel* duel, OCG_DuelOptions options)`
-
-Creates a new duel simulation with the specified `options` and saves the pointer in `duel`. No members of `options` may be NULL pointers or uninitialized. Returns a status code of type `OCG_DuelCreationStatus`.
-
-#### `void OCG_DestroyDuel(OCG_Duel duel)`
-
-Deallocates the `duel` instance created by `OCG_CreateDuel`.
-
-#### `void OCG_DuelNewCard(OCG_Duel duel, OCG_NewCardInfo info)`
-
-Add the card specified by `info` to the `duel`. This calls the provided `OCG_DataReader` handler with `info.code` and `OCG_ScriptReader` if the card script has not been loaded yet.
-
-#### `void OCG_StartDuel(OCG_Duel duel)`
-
-Start the `duel` simulation and state machine. Call this after all options and cards for the duel have been loaded.
-
-### Processing a duel
-
-#### `int OCG_DuelProcess(OCG_Duel duel)`
-
-Runs the state machine to start the `duel` or after a waiting state requiring a player response. Returns are `OCG_DuelStatus` enum values.
-- `OCG_DUEL_STATUS_END` Duel ended
-- `OCG_DUEL_STATUS_AWAITING` Player response required
-- `OCG_DUEL_STATUS_CONTINUE`
-
-#### `void* OCG_DuelGetMessage(OCG_Duel duel, uint32_t* length)`
-
-The main interface to the simulation. Returns a pointer to the internal buffer containing all binary messages from the `duel` simulation. Subsequent calls invalidate previous buffers, so make a copy! The size of the buffer is written to `length` if it's not NULL.
-
-See `common.h` for a list of all messages. The best protocol definitions for the message structure may be found at [YGOpen](https://github.com/DyXel/ygopen).
-
-#### `void OCG_DuelSetResponse(OCG_Duel duel, const void* buffer, uint32_t length)`
-
-Sets the next player response for the `duel` simulation. Subsequent calls overwrite previous responses if not processed. The contents of the provided `buffer` are copied internally, assuming it contains `length` bytes.
-
-#### `int OCG_LoadScript(OCG_Duel duel, const char* buffer, uint32_t length, const char* name)`
-
-Load a Lua card script or supporting script for the specified `duel.` Generally you do not call this directly except to load global scripts; instead you want to call this from your `OCG_ScriptReader` handler provided to `OCG_CreateDuel`. Returns positive on success and zero on failure.
-- `buffer` Lua script code
-- `length` Size of `buffer`
-- `name` Unique identifier of the script
-
-### Querying active duel states
-
-#### `uint32_t OCG_DuelQueryCount(OCG_Duel duel, uint8_t team, uint32_t loc)`
-
-Returns the number of cards in the specified zone.
-
-#### `void* OCG_DuelQuery(OCG_Duel duel, uint32_t* length, OCG_QueryInfo info)`
-
-Returns a pointer to an internal buffer for the FIRST card matching the query. The size of the buffer is written to `length` if it's not NULL. Subsequent calls invalidate previous queries.
-
-#### `void* OCG_DuelQueryLocation(OCG_Duel duel, uint32_t* length, OCG_QueryInfo info)`
-
-Returns a pointer to an internal buffer for the ALL cards matching the query. The size of the buffer is written to `length` if it's not NULL. Subsequent calls invalidate previous queries.
-
-#### `void* OCG_DuelQueryField(OCG_Duel duel, uint32_t* length)`
-
-Returns a pointer to an internal buffer containing card counts for every zone in the game. The size of the buffer is written to `length` if it's not NULL. Subsequent calls invalidate previous queries.
-
-## Lua API for card scripts
-
-See `interpreter.cpp`.

@@ -138,6 +138,47 @@ fn a_duel_runs_through_the_c_abi() {
 }
 
 #[test]
+fn a_card_in_a_zone_the_single_byte_location_cannot_name_is_refused() {
+    // `LOCATION_FZONE` (0x100) and `LOCATION_PZONE` (0x200) do not fit `Location`, a single-byte
+    // mask. Truncating them used to yield location 0, so the card was created in no zone with its
+    // script run and its field effects on; the C++ keeps the full value for the useability check.
+    let mut scripts: Vec<String> = Vec::new();
+    let mut logs: Vec<(i32, String)> = Vec::new();
+    let opts = OcgDuelOptions::for_test(
+        [1, 2, 3, 4],
+        Some(card_reader),
+        (&raw mut scripts).cast(),
+        Some(script_reader),
+        (&raw mut scripts).cast(),
+        Some(log),
+        (&raw mut logs).cast(),
+        Some(done),
+    );
+    let mut duel = std::ptr::null_mut();
+    assert_eq!(unsafe { OCG_CreateDuel(&mut duel, &opts) }, 0);
+    for loc in [0x01u32, 0x100, 0x200, 0x1_0001] {
+        let info = OcgNewCardInfo::for_test(0, 4001, loc, 0, 0x1);
+        unsafe { OCG_DuelNewCard(duel, &info) };
+    }
+    assert_eq!(
+        unsafe { OCG_DuelQueryCount(duel, 0, 0x01) },
+        1,
+        "only the deck card was created; logs: {logs:?}"
+    );
+    let refused: Vec<&String> = logs
+        .iter()
+        .filter(|(ty, m)| *ty == 0 && m.contains("not a single-byte LOCATION_* mask"))
+        .map(|(_, m)| m)
+        .collect();
+    assert_eq!(
+        refused.len(),
+        3,
+        "one error per unusable location: {logs:?}"
+    );
+    unsafe { OCG_DestroyDuel(duel) };
+}
+
+#[test]
 fn creation_rejects_what_the_c_core_rejects() {
     let mut s = ();
     let p = (&raw mut s).cast();

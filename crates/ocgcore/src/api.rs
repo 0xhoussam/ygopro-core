@@ -7226,8 +7226,9 @@ impl Duel {
 
     /// Fork extension, `QUERY_MD_LINKS` (md A28): whether the locks on the field forbid activating the set card
     /// in `id`'s Spell / Trap Zone whatever card it is, so the answer may be told to a player who does not see it.
-    /// The card is asked about with its identity blanked: as a bare card of each Spell / Trap kind that can sit in
-    /// its zone, with a synthetic activation as `re`, against every lock that is not its own. Only "forbidden for
+    /// A lock another card put on this one is public as it stands. Otherwise the card is asked about with its
+    /// identity blanked (no data, effects or script class): as a bare card of each Spell / Trap kind that can sit
+    /// in its zone, with a synthetic activation as `re`, against every lock that is not its own. Only "forbidden for
     /// all of them" is `true`. Immunity and a declared name (`STATUS_FORBIDDEN`) are not looked at: both may
     /// depend on the card. The card is put back as it was.
     fn query_md_sealed_public(&mut self, id: CardId) -> bool {
@@ -7255,20 +7256,31 @@ impl Duel {
                 trap | c::TYPE_COUNTER as u32,
             ]
         };
+        if self.md_locked_by_a_card_on_it(id) {
+            return true;
+        }
         let probe = self.md_probe_activation(id);
-        let (data, status) = {
+        let handle = self.cards[id.0 as usize].lua.clone();
+        let class = self.with_state(|l| l.blank_card_class(&handle));
+        let (data, effects, status) = {
             let k = &mut self.cards[id.0 as usize];
-            let saved = (std::mem::take(&mut k.data), k.status);
+            let saved = (
+                std::mem::take(&mut k.data),
+                std::mem::take(&mut k.effects),
+                k.status,
+            );
             k.status &= !(c::STATUS_FORBIDDEN as u32);
             saved
         };
         let sealed = kinds.iter().all(|&kind| {
             self.cards[id.0 as usize].data.card_type = kind;
-            self.md_locked_by_others(id, probe, player)
+            self.md_locked_by_the_field(id, probe, player)
         });
         let k = &mut self.cards[id.0 as usize];
         k.data = data;
+        k.effects = effects;
         k.status = status;
+        self.with_state(|l| l.restore_card_class(&handle, class));
         sealed
     }
 
@@ -7299,26 +7311,31 @@ impl Duel {
         id
     }
 
-    /// Whether a lock that is not the card's own stops `activation`: an `EFFECT_CANNOT_TRIGGER` that reaches
-    /// `card`, or an `EFFECT_CANNOT_ACTIVATE` on its controller.
-    fn md_locked_by_others(&mut self, card: CardId, activation: crate::ids::EffectId, player: u8) -> bool {
+    /// Whether another card put an `EFFECT_CANNOT_TRIGGER` on `card` itself ("that target cannot be activated").
+    fn md_locked_by_a_card_on_it(&mut self, card: CardId) -> bool {
         use crate::types::constants as c;
         let code = c::EFFECT_CANNOT_TRIGGER as u32;
-        let other = |d: &Duel, e| d.effect_get_owner(e) != Some(card) && d.effect_get_handler(e) != Some(card);
-        // Put on the card by another card ("that target cannot be activated").
         for e in self.cards[card.0 as usize].effects.single.range(code) {
-            if other(self, e) && self.effect_is_available(e) {
+            if self.effect_get_owner(e) != Some(card) && self.effect_is_available(e) {
                 return true;
             }
         }
         for owner in self.cards[card.0 as usize].target_owner.clone() {
             for e in self.cards[owner.0 as usize].effects.target.range(code) {
-                if other(self, e) && self.effect_is_available(e) && self.effect_is_target(e, card) {
+                if owner != card && self.effect_is_available(e) && self.effect_is_target(e, card) {
                     return true;
                 }
             }
         }
-        for e in self.field.effects.aura.range(code) {
+        false
+    }
+
+    /// Whether a lock of the field that is not the card's own stops `activation`: an `EFFECT_CANNOT_TRIGGER`
+    /// that reaches `card`, or an `EFFECT_CANNOT_ACTIVATE` on its controller.
+    fn md_locked_by_the_field(&mut self, card: CardId, activation: crate::ids::EffectId, player: u8) -> bool {
+        use crate::types::constants as c;
+        let other = |d: &Duel, e| d.effect_get_owner(e) != Some(card) && d.effect_get_handler(e) != Some(card);
+        for e in self.field.effects.aura.range(c::EFFECT_CANNOT_TRIGGER as u32) {
             if !self.eflag(e, crate::effect_logic::flag::PLAYER_TARGET)
                 && other(self, e)
                 && self.effect_is_target(e, card)

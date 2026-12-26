@@ -520,6 +520,14 @@ fn a_lock_on_every_set_card_is_told_to_both_players() {
         assert_eq!(sealed(kind, &traps), own, "{kind:#x}");
         assert_eq!(sealed(kind, &by_name), OWN, "{kind:#x}");
     }
+    // What the card's script table holds (`listed_names` and the like) is out of the probe's sight.
+    let listed = format!(
+        "getmetatable(c0).marked = true
+         assert(getmetatable(c0) ~= Card)
+         {}",
+        bar("function(e, re) return re:GetHandler().marked == true end")
+    );
+    assert_eq!(sealed(c::TYPE_TRAP, &listed), OWN);
     // The card's own restriction is its owner's alone too.
     let own = format!(
         "local b = effect({SINGLE}, {}); c0:RegisterEffect(b)",

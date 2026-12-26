@@ -239,6 +239,37 @@ impl State {
         ok
     }
 
+    /// Leaves a card's userdata with the bare `Card` class, hiding what its script table holds (`listed_names`
+    /// and the like), and returns a registry reference to the class it had for [`State::restore_card_class`].
+    pub(crate) fn blank_card_class(&mut self, card: &super::ObjHandle) -> c_int {
+        self.push_object(card);
+        // SAFETY: valid state; the stack is [.., userdata]. `lua_getmetatable` pushes the class only when there
+        // is one, `luaL_ref` pops what was pushed, and `setmetatable` pops `Card`.
+        let saved = unsafe {
+            if ffi::lua_getmetatable(self.l, -1) == 0 {
+                ffi::lua_pushnil(self.l);
+            }
+            let saved = ffi::luaL_ref(self.l, ffi::LUA_REGISTRYINDEX);
+            ffi::getglobal_p(self.l, c"Card".as_ptr());
+            ffi::set_metatable_checked(self.l, -2);
+            saved
+        };
+        self.pop(1);
+        saved
+    }
+
+    /// Gives back the class [`State::blank_card_class`] took, and releases the reference.
+    pub(crate) fn restore_card_class(&mut self, card: &super::ObjHandle, saved: c_int) {
+        self.push_object(card);
+        // SAFETY: valid state; the stack is [.., userdata, class or nil]; `setmetatable` pops the latter.
+        unsafe {
+            ffi::lua_rawgeti(self.l, ffi::LUA_REGISTRYINDEX, i64::from(saved));
+            ffi::set_metatable_checked(self.l, -2);
+            ffi::luaL_unref(self.l, ffi::LUA_REGISTRYINDEX, saved);
+        }
+        self.pop(1);
+    }
+
     /// Calls `<card>.<name>(card)` as the card's own function, with actions forbidden while it
     /// runs. A missing function is reported only when `forced`; a failing call logs the error.
     /// Upstream: `interpreter::call_card_function` with the card as its only parameter.

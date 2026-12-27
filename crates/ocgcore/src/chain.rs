@@ -2633,13 +2633,16 @@ impl Duel {
                 });
                 if self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
                     let (class, ordinal) = self.chain_effect(e, handler, tl);
+                    let facts = self.effect_facts(e, handler);
                     emit!(self, |w| {
                         w.u8(c::MSG_CHAIN_EFFECT as u8)
                             .u8(depth as u8)
                             .u8(class)
                             .u8(ordinal);
+                        facts.write(w);
                     });
                 }
+                self.core.md_option = 0;
                 self.clear_chain_limit();
                 let mut ctype = self.card_get_type(handler);
                 if u64::from(ctype) & (c::TYPE_TRAP | c::TYPE_MONSTER)
@@ -2940,6 +2943,12 @@ impl Duel {
                     "special summon counters of the old oath rulings are not ported yet",
                 );
                 let count = clit.chain_count;
+                let option = std::mem::take(&mut self.core.md_option);
+                if option != 0 && self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
+                    emit!(self, |w| {
+                        w.u8(c::MSG_CHAIN_OPTION as u8).u8(count).u8(option);
+                    });
+                }
                 emit!(self, |w| {
                     w.u8(c::MSG_CHAINED as u8).u8(count);
                 });
@@ -3546,13 +3555,35 @@ impl Duel {
         if !self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
             return;
         }
-        let entries: Vec<(u8, u8, u32)> = effects.iter().map(|&e| self.prompt_effect(e)).collect();
+        let entries: Vec<((u8, u8, u32), EffectFacts)> = effects
+            .iter()
+            .map(|&e| {
+                let entry = self.prompt_effect(e);
+                let facts = e
+                    .and_then(|e| Some(self.effect_facts(e, self.effect_get_handler(e)?)))
+                    .unwrap_or_default();
+                (entry, facts)
+            })
+            .collect();
         emit!(self, |w| {
             w.u8(c::MSG_EFFECT_PROMPT as u8).u32(entries.len() as u32);
-            for &(class, ordinal, code) in &entries {
+            for &((class, ordinal, code), facts) in &entries {
                 w.u8(class).u8(ordinal).u32(code);
+                facts.write(w);
             }
         });
+    }
+
+    /// What the duel knows about why `e` of `handler` is being activated now. Read-only.
+    fn effect_facts(&self, e: EffectId, handler: CardId) -> EffectFacts {
+        let card = &self.cards[handler.0 as usize];
+        EffectFacts {
+            event: self.effects[e.0 as usize].code,
+            reason: card.reason,
+            from: card.previous.location,
+            phase: self.infos.phase as u16,
+            opp_turn: u8::from(card.controller.is_some_and(|p| p != self.infos.turn_player)),
+        }
     }
 
     /// One `MSG_EFFECT_PROMPT` entry: class, ordinal and the code of the card whose script
@@ -3580,6 +3611,28 @@ impl Duel {
             Some(ordinal) => (class, ordinal, if code != 0 { code } else { card.data.code }),
             None => NONE,
         }
+    }
+}
+
+/// The facts `MSG_CHAIN_EFFECT` and `MSG_EFFECT_PROMPT` give with an effect: the event code it
+/// answers (`Effect.SetCode`), its card's current reason and previous location, the phase and
+/// whether it is the card controller's opponent's turn.
+#[derive(Debug, Default, Clone, Copy)]
+struct EffectFacts {
+    event: u32,
+    reason: u32,
+    from: u8,
+    phase: u16,
+    opp_turn: u8,
+}
+
+impl EffectFacts {
+    fn write(self, w: &mut crate::wire::Writer) {
+        w.u32(self.event)
+            .u32(self.reason)
+            .u8(self.from)
+            .u16(self.phase)
+            .u8(self.opp_turn);
     }
 }
 

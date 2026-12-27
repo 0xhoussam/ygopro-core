@@ -4119,6 +4119,11 @@ impl Duel {
         )
     }
 
+    /// Fork extension (md): the option the activation in progress chose, from 1.
+    pub(crate) fn md_note_option(&mut self, option: i64) {
+        self.core.md_option = u8::try_from(option).unwrap_or(0);
+    }
+
     pub(crate) fn last_answer(&self) -> i32 {
         self.returns_i32()
     }

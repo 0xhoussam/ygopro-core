@@ -3720,12 +3720,23 @@ fn select_option_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         true
     };
     let (ret, chosen) = duel(cx)?.select_option_chosen();
+    duel(cx)?.md_note_option(i64::from(ret) + 1);
     if hint {
         if let Some(opt) = chosen {
             duel(cx)?.emit_hint(c_hint_opselected(), player, opt);
         }
     }
     cx.push_integer(i64::from(ret));
+    Ok(Flow::Return)
+}
+
+/// Fork extension (md): `Duel.MdNoteOption(n)`, the option the activation chose, from 1, where a
+/// script helper's own numbering differs from `Duel.SelectOption`'s answer
+/// (`MSG_CHAIN_OPTION`).
+fn md_note_option(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let n = u32::from_lua(cx, 1)?;
+    duel(cx)?.md_note_option(i64::from(n));
     Ok(Flow::Return)
 }
 
@@ -4439,6 +4450,7 @@ pub fn register(state: &mut State) {
             ("MSet", mset),
             ("GetUsableMZoneCount", get_usable_mzone_count),
             ("SelectOption", select_option),
+            ("MdNoteOption", md_note_option),
             ("DiscardHand", discard_hand),
             ("Recover", recover),
             ("IsAbleToEnterBP", is_able_to_enter_bp),

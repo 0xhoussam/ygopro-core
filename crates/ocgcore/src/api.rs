@@ -3367,8 +3367,9 @@ impl Duel {
     }
 
     /// Whether a reveal made outside a chain's resolution by `effect` pays for something: an
-    /// activated effect runs only its cost and target then, and a summon procedure's reveal is its
-    /// payment. A continuous effect's reveal (and one with no effect) is neither.
+    /// activated effect runs only its cost and target then, a summon procedure's reveal is its
+    /// payment, and so is one an upkeep (a continuous effect at a phase event) asks for. Any
+    /// other continuous effect's reveal (and one with no effect) is neither.
     fn pays_a_cost(&self, effect: Option<crate::ids::EffectId>) -> bool {
         use crate::types::constants as c;
         let Some(e) = effect else {
@@ -3391,7 +3392,11 @@ impl Duel {
             | c::EFFECT_TYPE_QUICK_O
             | c::EFFECT_TYPE_TRIGGER_F
             | c::EFFECT_TYPE_QUICK_F;
-        procedure.contains(&u64::from(e.code)) || u64::from(e.kind) & activated != 0
+        let code = u64::from(e.code);
+        // `EVENT_PHASE` / `EVENT_PHASE_START` plus one phase bit.
+        let upkeep = u64::from(e.kind) & c::EFFECT_TYPE_CONTINUOUS != 0
+            && matches!(code >> 12, 1 | 2);
+        procedure.contains(&code) || upkeep || u64::from(e.kind) & activated != 0
     }
 
     /// [`c::MSG_COST_MARK`], ahead of a message that pays a cost.

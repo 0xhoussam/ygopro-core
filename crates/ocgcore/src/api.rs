@@ -2920,6 +2920,46 @@ impl Duel {
         });
     }
 
+    /// Fork extension (md, `MSG_SEARCH_SHORT`): a filtered query over `location1` of `player` and
+    /// `location2` of the opponent found `found` cards. Reported when the resolving link's own
+    /// effect made it, it reaches a hand, Deck or Extra Deck, and it found few enough.
+    pub(crate) fn script_note_short_search(
+        &mut self,
+        player: u8,
+        location1: u16,
+        location2: u16,
+        found: usize,
+    ) {
+        use crate::types::constants as c;
+        let hidden = c::LOCATION_HAND | c::LOCATION_DECK | c::LOCATION_EXTRA;
+        if !self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+            || found >= c::SEARCH_SHORT_BELOW
+            || u64::from(location1 | location2) & hidden == 0
+            || player > 1
+            || !self.core.chains.chain_solving
+        {
+            return;
+        }
+        let Some(link) = self.core.chains.current_chain.last() else {
+            return;
+        };
+        let (effect, count) = (link.triggering_effect, link.chain_count);
+        #[expect(clippy::cast_possible_truncation, reason = "below SEARCH_SHORT_BELOW")]
+        let seen = (player, location1, location2, found as u8);
+        if self.core.reason_effect != Some(effect) || self.core.short_searches.contains(&seen) {
+            return;
+        }
+        self.core.short_searches.push(seen);
+        emit!(self, |w| {
+            w.u8(c::MSG_SEARCH_SHORT as u8)
+                .u8(count)
+                .u8(seen.0)
+                .u16(seen.1)
+                .u16(seen.2)
+                .u8(seen.3);
+        });
+    }
+
     pub(crate) fn script_field_card_at(
         &self,
         player: u8,
@@ -3324,6 +3364,26 @@ impl Duel {
                 w.u8(c::MSG_HAND_LOOK as u8).u8(owner.id());
             });
         }
+    }
+
+    /// Whether a reveal made outside a chain's resolution by `effect` pays for something: an
+    /// activated effect runs only its cost and target then, and a summon procedure's reveal is its
+    /// payment. A continuous effect's reveal (and one with no effect) is neither.
+    fn pays_a_cost(&self, effect: Option<crate::ids::EffectId>) -> bool {
+        use crate::types::constants as c;
+        let Some(e) = effect else {
+            return false;
+        };
+        let e = &self.effects[e.0 as usize];
+        let procedure = [
+            c::EFFECT_SUMMON_PROC,
+            c::EFFECT_LIMIT_SUMMON_PROC,
+            c::EFFECT_SET_PROC,
+            c::EFFECT_LIMIT_SET_PROC,
+            c::EFFECT_SPSUMMON_PROC,
+            c::EFFECT_SPSUMMON_PROC_G,
+        ];
+        procedure.contains(&u64::from(e.code)) || u64::from(e.kind) & c::EFFECT_TYPE_ACTIONS != 0
     }
 
     /// [`c::MSG_COST_MARK`], ahead of a message that pays a cost.
@@ -4157,7 +4217,7 @@ impl Duel {
                     )
                 })
                 .collect();
-            if reason == c::REASON_COST as u32 {
+            if reason == c::REASON_COST as u32 && self.pays_a_cost(trigeff) {
                 self.emit_cost_mark();
             }
             emit!(self, |w| {

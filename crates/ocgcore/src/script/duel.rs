@@ -3374,6 +3374,7 @@ fn matching_query(
             1
         };
         duel(cx)?.script_note_hand_search(player, l1, l2, found.len(), wanted, &effects);
+        duel(cx)?.script_note_short_search(player, l1, l2, found.len());
     }
     match mode {
         MatchMode::Group => push_new_group(cx, found)?,
@@ -3501,6 +3502,7 @@ fn select_candidates(
     if has_filter && !is_target {
         let wanted = usize::from(min).max(1);
         duel(cx)?.script_note_hand_search(me, l1, l2, found.len(), wanted, &effects);
+        duel(cx)?.script_note_short_search(me, l1, l2, found.len());
     }
     Ok(Some((player, cancelable, min, max, found)))
 }

@@ -360,6 +360,18 @@ pub enum CoroutineStep {
 }
 
 impl LuaRef {
+    /// Drops the suspended coroutine of `function` without resuming it.
+    pub fn abort_coroutine(&self, function: i32) {
+        let data = self.data();
+        let removed = data.coroutines.borrow_mut().remove(&function);
+        if let Some((_, anchor)) = removed {
+            data.call_depth.set(data.call_depth.get().saturating_sub(1));
+            // SAFETY: the anchor was made by `luaL_ref` in `call_coroutine`; a suspended thread needs no
+            // unwinding, the collector takes it.
+            unsafe { ffi::luaL_unref(self.l(), ffi::LUA_REGISTRYINDEX, anchor) };
+        }
+    }
+
     /// Runs the registry function `function` as a coroutine, or resumes it when it yielded
     /// earlier: the first call (`step == 0` or no coroutine yet) starts it with `params`, later
     /// calls resume it. Errors (and a recursive start at `step == 0`) are logged.

@@ -1974,7 +1974,7 @@ impl Duel {
     }
 
     /// The parameters after the event ones for a procedure's target/operation: `(card, must_use_mats, only_use_mats[, minc, maxc])`.
-    fn forced_material_params(&self, target: CardId) -> Vec<super::ProcParam> {
+    pub(super) fn forced_material_params(&self, target: CardId) -> Vec<super::ProcParam> {
         let mut v = vec![
             super::ProcParam::Card(target),
             super::ProcParam::Group(self.core.selection.must_use_mats),

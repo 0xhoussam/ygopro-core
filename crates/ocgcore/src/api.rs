@@ -512,6 +512,11 @@ impl Duel {
         self.groups.push(crate::script::GroupData::new(cards))
     }
 
+    /// Marks a group as the result of a whole-location query.
+    pub(crate) fn mark_queried(&mut self, id: crate::ids::GroupId) {
+        self.groups[id.0 as usize].queried = true;
+    }
+
     /// Frees the groups Lua collected. Upstream: `Group.__gc`, which calls `duel::delete_group`; here the finalizer only
     /// queues the id, because it can run inside any allocation. A group with a strong reference belongs to the core
     /// and stays (a script can call the finalizer by hand).
@@ -3288,6 +3293,37 @@ impl Duel {
                 .u8(player)
                 .u64(description);
         });
+    }
+
+    /// [`c::MSG_HAND_LOOK`] when `group` is a queried group that is all of one hand.
+    pub(crate) fn emit_hand_look(&mut self, group: crate::ids::GroupId) {
+        use crate::types::constants as c;
+        if !self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
+            return;
+        }
+        let Some(g) = self.groups.get(group.0 as usize).filter(|g| g.queried) else {
+            return;
+        };
+        let Some(&first) = g.container.first() else {
+            return;
+        };
+        let Some(owner) = self.cards[first.0 as usize].controller else {
+            return;
+        };
+        let all = g.container.iter().all(|&id| {
+            let k = &self.cards[id.0 as usize];
+            u64::from(k.location) == c::LOCATION_HAND as u64 && k.controller == Some(owner)
+        });
+        if all
+            && g.container.len()
+                == self
+                    .field_cards(owner.id(), c::LOCATION_HAND as u16, 0)
+                    .len()
+        {
+            emit!(self, |w| {
+                w.u8(c::MSG_HAND_LOOK as u8).u8(owner.id());
+            });
+        }
     }
 
     /// [`c::MSG_COST_MARK`], ahead of a message that pays a cost.

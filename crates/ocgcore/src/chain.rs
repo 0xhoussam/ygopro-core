@@ -2273,52 +2273,17 @@ impl Duel {
         }
     }
 
-    /// The shared body of `ExecuteCost` and `ExecuteOperation`: run the effect's function as a
-    /// coroutine with `(effect, player, event_cards, event_player, event_value, reason_effect,
-    /// reason, reason_player[, chk = 1])`, resuming it while it yields.
-    fn execute_function(
+    /// Runs (first `step`) or resumes `function` of `effect` as a coroutine with `(effect, player, event_cards,
+    /// event_player, event_value, reason_effect, reason, reason_player[, chk = 1], the pending proc params)`.
+    fn call_effect_function(
         &mut self,
+        function: i32,
         effect: EffectId,
         player: u8,
+        evt: &TEvent,
+        chk: bool,
         step: u16,
-        kind: FunctionKind,
-    ) -> Flow {
-        let d = &self.effects[effect.0 as usize];
-        let function = match kind {
-            FunctionKind::Cost => d.cost,
-            FunctionKind::Target => d.target,
-            FunctionKind::Operation => d.operation,
-        };
-        let chk = kind != FunctionKind::Operation;
-        if function == 0 {
-            self.core.proc_params.clear();
-            self.splice_sub_solving_event();
-            if !self.events.solving_event.is_empty() {
-                self.events.solving_event.remove(0);
-            }
-            return Flow::Done;
-        }
-        if step == 0 {
-            self.splice_sub_solving_event();
-            if self.core.adjust.check_level == 0 {
-                self.core.adjust.shuffle_deck_check = [false; 2];
-                self.core.adjust.shuffle_hand_check = [false; 2];
-            }
-            self.core
-                .adjust
-                .shuffle_check_was_disabled
-                .push(self.core.adjust.shuffle_check_disabled);
-            self.core.adjust.shuffle_check_disabled = false;
-            self.core.adjust.check_level += 1;
-        }
-        self.core.reason_effect = Some(effect);
-        self.core.reason_player = player;
-        let evt = self
-            .events
-            .solving_event
-            .first()
-            .cloned()
-            .unwrap_or_default();
+    ) -> CoroutineStep {
         let (eh, gh, rh) = (
             self.handle_of_effect(Some(effect)),
             self.handle_of_group(evt.event_cards),
@@ -2370,6 +2335,111 @@ impl Duel {
         for m in errors {
             self.host_mut().log(LogKind::Error, &m);
         }
+        result
+    }
+
+    /// Fork extension (md A29): the cards the first selection of `effect`'s target offers, without playing it: the
+    /// target runs as far as its first yield, the units it queued never run, its thread is dropped and the messages,
+    /// the selection state and the answer are put back. `None` when it ends or asks something that is not a card
+    /// selection. `proc_params` as the real call would pass them.
+    pub(crate) fn probe_target_selection(
+        &mut self,
+        effect: EffectId,
+        player: u8,
+        proc_params: Vec<crate::processor::ProcParam>,
+    ) -> Option<Vec<CardId>> {
+        let function = self.effects[effect.0 as usize].target;
+        if function == 0 {
+            return None;
+        }
+        let selection = self.core.selection.clone();
+        let params = std::mem::replace(&mut self.core.proc_params, proc_params);
+        let returns = self.returns.clone();
+        let (reason_effect, reason_player) = (self.core.reason_effect, self.core.reason_player);
+        let (messages, units) = (self.out.len(), self.proc.subunit_count());
+        self.core.reason_effect = Some(effect);
+        self.core.reason_player = player;
+        let step = self.call_effect_function(function, effect, player, &TEvent::default(), true, 0);
+        let queued = self.proc.take_subunits(units);
+        let found = if step == CoroutineStep::Yield {
+            self.with_lua(|lua| lua.abort_coroutine(function));
+            let sel = &self.core.selection;
+            match queued.last() {
+                Some(Unit::SelectCard { .. } | Unit::SelectUnselectCard { .. }) => {
+                    Some(sel.select_cards.clone())
+                }
+                Some(Unit::SelectSum { .. }) => {
+                    Some([&sel.select_cards[..], &sel.must_select_cards[..]].concat())
+                }
+                Some(Unit::SelectRelease { .. } | Unit::SelectTribute { .. }) => Some(
+                    [
+                        &sel.release_cards[..],
+                        &sel.release_cards_ex[..],
+                        &sel.release_cards_ex_oneof[..],
+                    ]
+                    .concat(),
+                ),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        self.out.truncate(messages);
+        self.core.selection = selection;
+        self.core.proc_params = params;
+        self.returns = returns;
+        self.core.reason_effect = reason_effect;
+        self.core.reason_player = reason_player;
+        found
+    }
+
+    /// The shared body of `ExecuteCost` and `ExecuteOperation`: run the effect's function as a
+    /// coroutine with `(effect, player, event_cards, event_player, event_value, reason_effect,
+    /// reason, reason_player[, chk = 1])`, resuming it while it yields.
+    fn execute_function(
+        &mut self,
+        effect: EffectId,
+        player: u8,
+        step: u16,
+        kind: FunctionKind,
+    ) -> Flow {
+        let d = &self.effects[effect.0 as usize];
+        let function = match kind {
+            FunctionKind::Cost => d.cost,
+            FunctionKind::Target => d.target,
+            FunctionKind::Operation => d.operation,
+        };
+        let chk = kind != FunctionKind::Operation;
+        if function == 0 {
+            self.core.proc_params.clear();
+            self.splice_sub_solving_event();
+            if !self.events.solving_event.is_empty() {
+                self.events.solving_event.remove(0);
+            }
+            return Flow::Done;
+        }
+        if step == 0 {
+            self.splice_sub_solving_event();
+            if self.core.adjust.check_level == 0 {
+                self.core.adjust.shuffle_deck_check = [false; 2];
+                self.core.adjust.shuffle_hand_check = [false; 2];
+            }
+            self.core
+                .adjust
+                .shuffle_check_was_disabled
+                .push(self.core.adjust.shuffle_check_disabled);
+            self.core.adjust.shuffle_check_disabled = false;
+            self.core.adjust.check_level += 1;
+        }
+        self.core.reason_effect = Some(effect);
+        self.core.reason_player = player;
+        let evt = self
+            .events
+            .solving_event
+            .first()
+            .cloned()
+            .unwrap_or_default();
+        let result = self.call_effect_function(function, effect, player, &evt, chk, step);
         let value = match result {
             CoroutineStep::Finish(v) => v,
             _ => 0,

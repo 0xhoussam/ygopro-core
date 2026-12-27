@@ -342,6 +342,11 @@ pub const MSG_COST_MARK: u64 = 204;
 /// just sent is about (the card whose effect applies). `u8` controller, `u8` location, `u32`
 /// sequence. Not sent when the core cannot tell which card that is. Upstream: none.
 pub const MSG_HINT_SOURCE: u64 = 205;
+/// Fork extension (md, duels with [`DUEL_MD_CHAIN_EFFECT`]): the `MSG_CONFIRM_CARDS` that follows is a
+/// look at a whole hand (`Duel.ConfirmCards` of a `Duel.GetFieldGroup` that holds all of it), not cards
+/// chosen to be shown; with one card in the hand the two confirms are otherwise the same message. `u8`
+/// the hand's controller. Upstream: none.
+pub const MSG_HAND_LOOK: u64 = 206;
 /// `MSG_BATTLE_STEP`: the Damage Step's "before damage calculation" (`EVENT_BATTLE_CONFIRM` is raised next).
 pub const BATTLE_STEP_BEFORE_CALC: u8 = 2;
 /// `MSG_BATTLE_STEP`: the Damage Step's damage calculation (`PHASE_DAMAGE_CAL` begins).

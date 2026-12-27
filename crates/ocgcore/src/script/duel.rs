@@ -2502,6 +2502,7 @@ fn get_field_group(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     );
     let cards = duel(cx)?.field_cards(p, l1, l2);
     let id = duel(cx)?.new_group(cards);
+    duel(cx)?.mark_queried(id);
     let handle = cx.register_object(crate::script::lua::ObjKind::Group, id.0, true);
     duel(cx)?.set_group_handle(id, handle.clone());
     cx.push_object(&handle);
@@ -3756,6 +3757,11 @@ fn confirm_cards(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let cards = card_or_group(cx, 2)?;
     if cards.is_empty() {
         return Ok(Flow::Return);
+    }
+    if let Some(crate::script::lua::ObjRef::Live(crate::script::lua::ObjKind::Group, id)) =
+        cx.object(2)
+    {
+        duel(cx)?.emit_hand_look(crate::ids::GroupId(id));
     }
     duel(cx)?.confirm_cards(player, cards);
     Ok(Flow::Yield)

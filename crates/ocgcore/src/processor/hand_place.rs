@@ -144,7 +144,20 @@ impl Duel {
             location_reason,
             rule,
         );
-        // a Tribute path: the zones its Tributes may free (only those the command's zone allows)
+        // a Tribute path: the zones its Tributes may free (only those the command's zone allows, and a forced zone
+        // stays the only one)
+        let freed = if freed != 0 && location == MZONE {
+            freed
+                & self.forced_zones(
+                    Some(target),
+                    player.id(),
+                    MZONE,
+                    move_player.id(),
+                    crate::zones::LOCATION_REASON_TOFIELD,
+                )
+        } else {
+            freed
+        };
         flag &= !(freed & zone & 0x7f);
         let count = count + (freed & zone & 0x7f).count_ones() as i32;
         if count <= 0 || !flag == 0 {
@@ -346,7 +359,7 @@ impl Duel {
             let released = if from_extra {
                 0
             } else {
-                self.releasable_zones(target, proc, targetplayer)
+                self.material_zones(target, proc, player, targetplayer)
             };
             let mut at = |freed| {
                 self.place_now(
@@ -401,15 +414,28 @@ impl Duel {
         combine(paths)
     }
 
-    /// The Main Monster Zones of `player` holding a card that `proc`'s condition finds releasable (through
-    /// `Card.IsReleasable`, `Card.IsReleasableByEffect`, `Duel.GetReleaseGroup` or `Duel.CheckReleaseGroup`).
-    fn releasable_zones(&mut self, target: CardId, proc: EffectId, player: Player) -> u32 {
-        self.release_probe = Some(Vec::new());
-        self.card_is_spsummonable(target, proc);
-        let found = self.release_probe.take().unwrap_or_default();
+    /// The Main Monster Zones of `side` holding a card `proc` could use as material: what its target's first
+    /// selection offers (md A29, the client's per-card predicate, `duel.dll` 0x180603540). A procedure whose target
+    /// selects nothing: the cards its condition finds releasable (through `Card.IsReleasable`,
+    /// `Card.IsReleasableByEffect`, `Duel.GetReleaseGroup` or `Duel.CheckReleaseGroup`).
+    fn material_zones(
+        &mut self,
+        target: CardId,
+        proc: EffectId,
+        player: Player,
+        side: Player,
+    ) -> u32 {
+        let params = self.forced_material_params(target);
+        let found = self
+            .probe_target_selection(proc, player.id(), params)
+            .unwrap_or_else(|| {
+                self.release_probe = Some(Vec::new());
+                self.card_is_spsummonable(target, proc);
+                self.release_probe.take().unwrap_or_default()
+            });
         found.into_iter().fold(0, |m, id| {
             let k = &self.cards[id.0 as usize];
-            if k.location == MZONE && k.controller == Some(player) && k.sequence < 5 {
+            if k.location == MZONE && k.controller == Some(side) && k.sequence < 5 {
                 m | 1 << k.sequence
             } else {
                 m

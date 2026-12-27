@@ -19,6 +19,9 @@ pub struct GroupData {
     pub iterator_dirty: bool,
     /// Upstream: `group::is_readonly`.
     pub read_only: bool,
+    /// Made by `Duel.GetFieldGroup`: a whole-location query, not a choice of cards. Fork extension (md): see
+    /// [`crate::types::constants::MSG_HAND_LOOK`].
+    pub queried: bool,
 }
 
 /// Hashes the consecutive ids of a [`GroupStore`]: the default hasher is measurably slower in script-heavy duels.
@@ -102,6 +105,7 @@ impl GroupData {
             iterator: 0,
             iterator_dirty: true,
             read_only: false,
+            queried: false,
         }
     }
 

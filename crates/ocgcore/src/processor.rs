@@ -1094,6 +1094,16 @@ impl Processor {
         self.subunits.pop().map(|f| f.unit)
     }
 
+    /// The number of units emplaced during the current step.
+    pub(crate) fn subunit_count(&self) -> usize {
+        self.subunits.len()
+    }
+
+    /// Takes the units emplaced after the first `len` of the current step; none of them ran.
+    pub(crate) fn take_subunits(&mut self, len: usize) -> Vec<Unit> {
+        self.subunits.drain(len..).map(|f| f.unit).collect()
+    }
+
     /// `emplace_process<..>(Step{ n }, ..)`: the unit starts at step `n`.
     pub(crate) fn emplace_at(&mut self, unit: Unit, step: u16) {
         self.subunits.push(Frame { unit, step });
@@ -1176,7 +1186,7 @@ pub(crate) enum ProcParam {
 }
 
 /// Cards, options and effects a prompt is choosing from, and what it returned.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(crate) struct Selection {
     pub(crate) select_cards: Vec<CardId>,
     /// Upstream: `core.selection.unselect_cards`.

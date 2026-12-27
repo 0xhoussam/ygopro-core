@@ -802,6 +802,16 @@ impl Duel {
                 self.card_add_effect(a, id)
                     .expect("the attack-disabled marker is always registrable");
                 self.cards[a.0 as usize].status |= c::STATUS_ATTACK_CANCELED as u32;
+                // Fork extension (md): the attack ends here for the client, inside the
+                // resolution that negated it.
+                if self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+                    && self.core.md_negate_sent != Some(a)
+                {
+                    self.core.md_negate_sent = Some(a);
+                    emit!(self, |w| {
+                        w.u8(c::MSG_ATTACK_DISABLED as u8);
+                    });
+                }
                 let rp = self.core.reason_player;
                 self.raise_event(
                     Some(a),

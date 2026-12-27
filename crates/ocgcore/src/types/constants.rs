@@ -355,6 +355,13 @@ pub const MSG_HINT_SOURCE: u64 = 205;
 /// chosen to be shown; with one card in the hand the two confirms are otherwise the same message. `u8`
 /// the hand's controller. Upstream: none.
 pub const MSG_HAND_LOOK: u64 = 207;
+/// Fork extension (md): a filtered search over a hand, Deck or Extra Deck, made by the resolving
+/// link's own effect, found fewer than [`SEARCH_SHORT_BELOW`] cards. Payload: `u8` chain link,
+/// `u8` searching player (the script's `player` argument), `u16` location mask of that player,
+/// `u16` of the opponent, `u8` cards found. Sent once per link and distinct payload.
+pub const MSG_SEARCH_SHORT: u64 = 208;
+/// The counts [`MSG_SEARCH_SHORT`] is sent for.
+pub const SEARCH_SHORT_BELOW: usize = 3;
 /// `MSG_BATTLE_STEP`: the Damage Step's "before damage calculation" (`EVENT_BATTLE_CONFIRM` is raised next).
 pub const BATTLE_STEP_BEFORE_CALC: u8 = 2;
 /// `MSG_BATTLE_STEP`: the Damage Step's damage calculation (`PHASE_DAMAGE_CAL` begins).

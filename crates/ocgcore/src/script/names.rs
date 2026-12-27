@@ -466,6 +466,7 @@ pub(crate) const DUEL: &[&str] = &[
     "SelectEffectYesNo",
     "SelectYesNo",
     "SelectOption",
+    "MdNoteOption",
     "SelectPosition",
     "SelectDisableField",
     "SelectFieldZone",

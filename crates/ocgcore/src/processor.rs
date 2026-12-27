@@ -1460,6 +1460,9 @@ pub(crate) struct Core {
     pub(crate) summoning: SummonState,
     /// The chain and the continuous effects being resolved.
     pub(crate) chains: ChainState,
+    /// Fork extension (md): the option chosen while activating the latest link, from 1 (0: none),
+    /// for `MSG_CHAIN_OPTION`.
+    pub(crate) md_option: u8,
     /// Trigger collection: pending trigger and quick effects by priority.
     pub(crate) triggers: TriggerState,
     /// Per-turn and per-duel counters (effect use counts, activity, custom counters, copy resets).

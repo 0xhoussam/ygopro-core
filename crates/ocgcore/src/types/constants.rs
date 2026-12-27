@@ -312,9 +312,16 @@ pub const MSG_NO_CANDIDATE: u64 = 201;
 /// Fork extension (md, duels with [`DUEL_MD_CHAIN_EFFECT`]): which effect the link just announced
 /// by `MSG_CHAINING` is. `u8` chain link, `u8` class ([`CHAIN_EFFECT_ACTIVATE`] ..
 /// [`CHAIN_EFFECT_PENDULUM`]), `u8` ordinal: its place, by description in registration order,
-/// among the card's own effects of that class (0 for an effect the card did not register itself).
+/// among the card's own effects of that class (0 for an effect the card did not register itself),
+/// then the effect facts: `u32` event code (`Effect.SetCode`), `u32` the card's current reason,
+/// `u8` its previous location, `u16` phase, `u8` 1 on the card controller's opponent's turn.
 /// Upstream: none.
 pub const MSG_CHAIN_EFFECT: u64 = 202;
+/// Fork extension (md, duels with [`DUEL_MD_CHAIN_EFFECT`]): the option the activating player
+/// chose for the link, sent right before its `MSG_CHAINED`. `u8` chain link, `u8` option from 1:
+/// the last `Duel.SelectOption` answer of the activation plus one, or what `Duel.MdNoteOption`
+/// gave. Not sent when nothing was chosen. Upstream: none.
+pub const MSG_CHAIN_OPTION: u64 = 206;
 /// `MSG_CHAIN_EFFECT`: a card activation (`EFFECT_TYPE_ACTIVATE`).
 pub const CHAIN_EFFECT_ACTIVATE: u8 = 0;
 /// `MSG_CHAIN_EFFECT`: a Trigger or Flip effect of a card on the field.
@@ -328,8 +335,9 @@ pub const CHAIN_EFFECT_PENDULUM: u8 = 4;
 /// Fork extension (md, duels with [`DUEL_MD_CHAIN_EFFECT`]): sent right before `MSG_SELECT_IDLECMD`,
 /// `MSG_SELECT_BATTLECMD`, `MSG_SELECT_CHAIN` and `MSG_SELECT_EFFECTYN`, one entry per effect the
 /// prompt offers, in its order: `u32` count, then `u8` class, `u8` ordinal (as
-/// [`MSG_CHAIN_EFFECT`]) and `u32` the code of the card whose script registered the effect (the
-/// copied card's for a `Card.CopyEffect` one). Upstream: none.
+/// [`MSG_CHAIN_EFFECT`]), `u32` the code of the card whose script registered the effect (the
+/// copied card's for a `Card.CopyEffect` one) and the effect facts of [`MSG_CHAIN_EFFECT`] (all
+/// zero for [`CHAIN_EFFECT_NONE`]). Upstream: none.
 pub const MSG_EFFECT_PROMPT: u64 = 203;
 /// `MSG_EFFECT_PROMPT`: an entry with no effect of the card's own or of a copy.
 pub const CHAIN_EFFECT_NONE: u8 = 0xFF;

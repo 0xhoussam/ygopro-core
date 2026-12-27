@@ -2338,59 +2338,126 @@ impl Duel {
         result
     }
 
-    /// Fork extension (md A29): the cards the first selection of `effect`'s target offers, without playing it: the
-    /// target runs as far as its first yield, the units it queued never run, its thread is dropped and the messages,
-    /// the selection state and the answer are put back. `None` when it ends or asks something that is not a card
-    /// selection. `proc_params` as the real call would pass them.
+    /// Fork extension (md A29, A31): the cards the selections of `effect`'s target offer, without playing it: the
+    /// target runs from one selection to the next, each answered with one of the cards it offers (the units it queued
+    /// never run), then its thread is dropped and what it changed is put back: the messages, the selection state, the
+    /// answer and the effect's label and label object. Each card the first selection offers starts a run of its own, so
+    /// that a later selection which leaves out the earlier choice still offers that card. `None` when the target ends
+    /// or asks something that is not a card selection before it selects. `proc_params` as the real call would pass them.
     pub(crate) fn probe_target_selection(
         &mut self,
         effect: EffectId,
         player: u8,
         proc_params: Vec<crate::processor::ProcParam>,
     ) -> Option<Vec<CardId>> {
-        let function = self.effects[effect.0 as usize].target;
-        if function == 0 {
+        if self.effects[effect.0 as usize].target == 0 {
             return None;
         }
+        let (mut found, first, selections) =
+            self.probe_target_run(effect, player, proc_params.clone(), None)?;
+        // With one selection every card of it is already offered.
+        if selections > 1 {
+            for card in first.into_iter().skip(1) {
+                if let Some((more, ..)) =
+                    self.probe_target_run(effect, player, proc_params.clone(), Some(card))
+                {
+                    found.extend(more);
+                }
+            }
+        }
+        found.sort_unstable();
+        found.dedup();
+        Some(found)
+    }
+
+    /// One run of [`Self::probe_target_selection`], its first selection answered with `pick` (`None`: its first card):
+    /// every card offered, those of the first selection, and how many selections it made.
+    fn probe_target_run(
+        &mut self,
+        effect: EffectId,
+        player: u8,
+        proc_params: Vec<crate::processor::ProcParam>,
+        pick: Option<CardId>,
+    ) -> Option<(Vec<CardId>, Vec<CardId>, usize)> {
+        /// A procedure selects a few cards; a target still asking after this many is not followed further.
+        const SELECTIONS: usize = 16;
+        let function = self.effects[effect.0 as usize].target;
         let selection = self.core.selection.clone();
         let params = std::mem::replace(&mut self.core.proc_params, proc_params);
         let returns = self.returns.clone();
+        let return_cards = self.return_cards.clone();
         let (reason_effect, reason_player) = (self.core.reason_effect, self.core.reason_player);
-        let (messages, units) = (self.out.len(), self.proc.subunit_count());
+        let messages = self.out.len();
+        let e = &mut self.effects[effect.0 as usize];
+        let label = e.label.clone();
+        let label_object = std::mem::take(&mut e.label_object);
         self.core.reason_effect = Some(effect);
         self.core.reason_player = player;
-        let step = self.call_effect_function(function, effect, player, &TEvent::default(), true, 0);
-        let queued = self.proc.take_subunits(units);
-        let found = if step == CoroutineStep::Yield {
-            self.with_lua(|lua| lua.abort_coroutine(function));
+        let (mut found, mut first, mut selections) = (Vec::new(), Vec::new(), 0);
+        for step in 0..SELECTIONS {
+            let units = self.proc.subunit_count();
+            let state = self.call_effect_function(
+                function,
+                effect,
+                player,
+                &TEvent::default(),
+                true,
+                u16::from(step > 0),
+            );
+            let queued = self.proc.take_subunits(units);
+            if state != CoroutineStep::Yield {
+                break;
+            }
             let sel = &self.core.selection;
-            match queued.last() {
+            let offered = match queued.last() {
                 Some(Unit::SelectCard { .. } | Unit::SelectUnselectCard { .. }) => {
-                    Some(sel.select_cards.clone())
+                    sel.select_cards.clone()
                 }
                 Some(Unit::SelectSum { .. }) => {
-                    Some([&sel.select_cards[..], &sel.must_select_cards[..]].concat())
+                    [&sel.select_cards[..], &sel.must_select_cards[..]].concat()
                 }
-                Some(Unit::SelectRelease { .. } | Unit::SelectTribute { .. }) => Some(
-                    [
-                        &sel.release_cards[..],
-                        &sel.release_cards_ex[..],
-                        &sel.release_cards_ex_oneof[..],
-                    ]
-                    .concat(),
-                ),
-                _ => None,
+                Some(Unit::SelectRelease { .. } | Unit::SelectTribute { .. }) => [
+                    &sel.release_cards[..],
+                    &sel.release_cards_ex[..],
+                    &sel.release_cards_ex_oneof[..],
+                ]
+                .concat(),
+                _ => break,
+            };
+            selections += 1;
+            found.extend_from_slice(&offered);
+            if step == 0 {
+                first.clone_from(&offered);
             }
-        } else {
-            None
-        };
+            let answer = pick
+                .filter(|p| step == 0 && offered.contains(p))
+                .or_else(|| offered.first().copied());
+            let Some(answer) = answer else {
+                break;
+            };
+            self.return_cards = crate::processor::ReturnCards {
+                list: vec![answer],
+                canceled: false,
+            };
+        }
+        // Still suspended unless it returned.
+        self.with_lua(|lua| lua.abort_coroutine(function));
+        let made = std::mem::replace(
+            &mut self.effects[effect.0 as usize].label_object,
+            label_object,
+        );
+        if made != 0 {
+            self.with_lua(|lua| lua.release_function(made));
+        }
+        self.effects[effect.0 as usize].label = label;
         self.out.truncate(messages);
         self.core.selection = selection;
         self.core.proc_params = params;
         self.returns = returns;
+        self.return_cards = return_cards;
         self.core.reason_effect = reason_effect;
         self.core.reason_player = reason_player;
-        found
+        (selections > 0).then_some((found, first, selections))
     }
 
     /// The shared body of `ExecuteCost` and `ExecuteOperation`: run the effect's function as a

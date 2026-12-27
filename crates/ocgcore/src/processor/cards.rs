@@ -25,7 +25,7 @@ pub(crate) struct SendToParam {
 }
 
 /// Upstream: `field::return_cards`.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(crate) struct ReturnCards {
     pub(crate) list: Vec<CardId>,
     pub(crate) canceled: bool,

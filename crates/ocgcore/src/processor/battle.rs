@@ -1141,6 +1141,7 @@ impl Duel {
         // admitted effect can move a card in between
         {
             let (cards, a) = (&self.cards, attacker);
+            self.core.md_negate_sent = None;
             emit!(self, |w| {
                 w.u8(c::MSG_ATTACK as u8);
                 cards[a.0 as usize].write_info_location(w);
@@ -1283,6 +1284,7 @@ impl Duel {
                 self.cards[a.0 as usize].announced_cards.add(tup);
                 self.attack_all_target_check();
                 let (cards, target) = (&self.cards, t);
+                self.core.md_negate_sent = None;
                 emit!(self, |w| {
                     w.u8(c::MSG_ATTACK as u8);
                     cards[a.0 as usize].write_info_location(w);
@@ -1989,6 +1991,7 @@ impl Duel {
                 self.core.battle.attack_cancelable = true;
                 let attacker = self.core.battle.attacker.expect("attacking");
                 let (cards, target) = (&self.cards, self.core.battle.attack_target);
+                self.core.md_negate_sent = None;
                 emit!(self, |w| {
                     w.u8(c::MSG_ATTACK as u8);
                     cards[attacker.0 as usize].write_info_location(w);
@@ -2097,9 +2100,11 @@ impl Duel {
                         c::EFFECT_ATTACK_DISABLED as u32,
                         c::RESET_CODE as u32,
                     );
-                    emit!(self, |w| {
-                        w.u8(c::MSG_ATTACK_DISABLED as u8);
-                    });
+                    if self.core.md_negate_sent.take() != Some(attacker) {
+                        emit!(self, |w| {
+                            w.u8(c::MSG_ATTACK_DISABLED as u8);
+                        });
+                    }
                     self.cards[attacker.0 as usize].status |= c::STATUS_ATTACK_CANCELED as u32;
                 }
                 if !self

@@ -3383,7 +3383,15 @@ impl Duel {
             c::EFFECT_SPSUMMON_PROC,
             c::EFFECT_SPSUMMON_PROC_G,
         ];
-        procedure.contains(&u64::from(e.code)) || u64::from(e.kind) & c::EFFECT_TYPE_ACTIONS != 0
+        // Not `EFFECT_TYPE_ACTIONS`: a continuous effect carries it too.
+        let activated = c::EFFECT_TYPE_ACTIVATE
+            | c::EFFECT_TYPE_FLIP
+            | c::EFFECT_TYPE_IGNITION
+            | c::EFFECT_TYPE_TRIGGER_O
+            | c::EFFECT_TYPE_QUICK_O
+            | c::EFFECT_TYPE_TRIGGER_F
+            | c::EFFECT_TYPE_QUICK_F;
+        procedure.contains(&u64::from(e.code)) || u64::from(e.kind) & activated != 0
     }
 
     /// [`c::MSG_COST_MARK`], ahead of a message that pays a cost.

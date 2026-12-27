@@ -1498,6 +1498,9 @@ pub(crate) struct Core {
     /// Fork extension (md): the `MSG_SEARCH_SHORT` payloads of the solving link, cleared when it
     /// finishes.
     pub(crate) short_searches: Vec<(u8, u16, u16, u8)>,
+    /// Fork extension (md): the attacker whose `MSG_ATTACK_DISABLED` was sent as a card
+    /// negated it, so the battle step sends no second one.
+    pub(crate) md_negate_sent: Option<crate::ids::CardId>,
     /// Upstream: `core.reason_effect`, `core.reason_player` (`PLAYER_NONE` when none).
     pub(crate) reason_effect: Option<crate::ids::EffectId>,
     pub(crate) reason_player: u8,

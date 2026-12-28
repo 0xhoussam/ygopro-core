@@ -3366,23 +3366,18 @@ impl Duel {
         }
     }
 
-    /// Whether a reveal made outside a chain's resolution by `effect` pays for something: an
-    /// activated effect runs only its cost and target then, and a summon procedure's reveal is its
-    /// payment. A continuous effect's reveal (and one with no effect) is neither.
-    fn pays_a_cost(&self, effect: Option<crate::ids::EffectId>) -> bool {
+    /// Whether a reveal of `cards` made outside a chain's resolution by `effect` pays for
+    /// something: an activated effect runs only its cost and target then, and an upkeep (a
+    /// continuous effect at a phase event) pays by showing cards already held. A summon
+    /// procedure's reveal is not one (duel.dll records it with reason 5, not the cost's 3),
+    /// nor is a phase effect showing the cards it just added, nor any other continuous
+    /// effect's reveal (or one with no effect).
+    fn pays_a_cost(&self, effect: Option<crate::ids::EffectId>, cards: &[crate::ids::CardId]) -> bool {
         use crate::types::constants as c;
-        let Some(e) = effect else {
+        let Some(id) = effect else {
             return false;
         };
-        let e = &self.effects[e.0 as usize];
-        let procedure = [
-            c::EFFECT_SUMMON_PROC,
-            c::EFFECT_LIMIT_SUMMON_PROC,
-            c::EFFECT_SET_PROC,
-            c::EFFECT_LIMIT_SET_PROC,
-            c::EFFECT_SPSUMMON_PROC,
-            c::EFFECT_SPSUMMON_PROC_G,
-        ];
+        let e = &self.effects[id.0 as usize];
         // Not `EFFECT_TYPE_ACTIONS`: a continuous effect carries it too.
         let activated = c::EFFECT_TYPE_ACTIVATE
             | c::EFFECT_TYPE_FLIP
@@ -3391,7 +3386,14 @@ impl Duel {
             | c::EFFECT_TYPE_QUICK_O
             | c::EFFECT_TYPE_TRIGGER_F
             | c::EFFECT_TYPE_QUICK_F;
-        procedure.contains(&u64::from(e.code)) || u64::from(e.kind) & activated != 0
+        // `EVENT_PHASE` / `EVENT_PHASE_START` plus one phase bit.
+        let upkeep = u64::from(e.kind) & c::EFFECT_TYPE_CONTINUOUS != 0
+            && matches!(u64::from(e.code) >> 12, 1 | 2)
+            && cards.iter().all(|card| {
+                let k = &self.cards[card.0 as usize];
+                u64::from(k.location) == c::LOCATION_HAND && k.reason_effect != Some(id)
+            });
+        upkeep || u64::from(e.kind) & activated != 0
     }
 
     /// [`c::MSG_COST_MARK`], ahead of a message that pays a cost.
@@ -4225,7 +4227,7 @@ impl Duel {
                     )
                 })
                 .collect();
-            if reason == c::REASON_COST as u32 && self.pays_a_cost(trigeff) {
+            if reason == c::REASON_COST as u32 && self.pays_a_cost(trigeff, &cards) {
                 self.emit_cost_mark();
             }
             emit!(self, |w| {

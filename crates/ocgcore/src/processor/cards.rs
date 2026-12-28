@@ -1030,6 +1030,7 @@ impl Duel {
                 );
                 let flag = ((flag << 8) & 0xff00) | 0xffff_e0ff;
                 let code = self.cards[id.0 as usize].data.code;
+                self.md_prompt_card(controller, id);
                 emit!(self, |w| {
                     w.u8(c::MSG_HINT as u8)
                         .u8(c::HINT_SELECTMSG as u8)

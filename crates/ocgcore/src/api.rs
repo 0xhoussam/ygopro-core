@@ -3335,6 +3335,18 @@ impl Duel {
         });
     }
 
+    /// [`c::MSG_PROMPT_CARD`]: the prompt about to be asked of `player` is about `card`.
+    pub(crate) fn md_prompt_card(&mut self, player: Player, card: CardId) {
+        if !self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
+            return;
+        }
+        let k = &self.cards[card.0 as usize];
+        emit!(self, |w| {
+            w.u8(c::MSG_PROMPT_CARD as u8).u8(player.id());
+            k.write_info_location(w);
+        });
+    }
+
     /// [`c::MSG_HAND_LOOK`] when `group` is a queried group that is all of one hand.
     pub(crate) fn emit_hand_look(&mut self, group: crate::ids::GroupId) {
         use crate::types::constants as c;

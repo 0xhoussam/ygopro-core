@@ -355,6 +355,11 @@ pub const MSG_HINT_SOURCE: u64 = 205;
 /// chosen to be shown; with one card in the hand the two confirms are otherwise the same message. `u8`
 /// the hand's controller. Upstream: none.
 pub const MSG_HAND_LOOK: u64 = 207;
+/// Fork extension (md, duels with [`DUEL_MD_CHAIN_EFFECT`]): the card that the `MSG_SELECT_PLACE` or
+/// `MSG_SELECT_POSITION` that follows is about, where it is now (those messages and their hint carry
+/// at most its code, which its copies share). `u8` asked player, then the card's location as
+/// `get_info_location` writes it. Upstream: none.
+pub const MSG_PROMPT_CARD: u64 = 209;
 /// Fork extension (md): a filtered search over a hand, Deck or Extra Deck, made by the resolving
 /// link's own effect, found fewer than [`SEARCH_SHORT_BELOW`] cards. Payload: `u8` chain link,
 /// `u8` searching player (the script's `player` argument), `u16` location mask of that player,

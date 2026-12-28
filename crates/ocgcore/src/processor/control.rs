@@ -363,6 +363,7 @@ impl Duel {
                     .1;
                 let flag = (flag & !(1u32 << s1) & 0xff) | !0x1f;
                 let code = self.cards[card2.0 as usize].data.code;
+                self.md_prompt_card(p1, card2);
                 emit!(self, |w| {
                     w.u8(c::MSG_HINT as u8)
                         .u8(c::HINT_SELECTMSG as u8)
@@ -394,6 +395,7 @@ impl Duel {
                     .1;
                 let flag = (flag & !(1u32 << s2) & 0xff) | !0x1f;
                 let code = self.cards[card1.0 as usize].data.code;
+                self.md_prompt_card(p2, card1);
                 emit!(self, |w| {
                     w.u8(c::MSG_HINT as u8)
                         .u8(c::HINT_SELECTMSG as u8)

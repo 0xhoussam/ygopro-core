@@ -2279,6 +2279,7 @@ impl Duel {
                     ((flag & 0xff) << 24) | 0xff_ffff
                 } | 0xe080_e080;
                 let code = self.cards[target.0 as usize].data.code;
+                self.md_prompt_card(setplayer, target);
                 emit!(self, |w| {
                     w.u8(c::MSG_HINT as u8)
                         .u8(c::HINT_SELECTMSG as u8)
@@ -2589,6 +2590,7 @@ impl Duel {
                         return Flow::Done;
                     };
                     let code = self.cards[target.0 as usize].data.code;
+                    self.md_prompt_card(move_player, target);
                     emit!(self, |w| {
                         w.u8(c::MSG_HINT as u8)
                             .u8(c::HINT_SELECTMSG as u8)
@@ -2678,6 +2680,7 @@ impl Duel {
                 }
                 let flag = encode_place_flag(flag, location, move_player == player);
                 let code = self.cards[target.0 as usize].data.code;
+                self.md_prompt_card(move_player, target);
                 emit!(self, |w| {
                     w.u8(c::MSG_HINT as u8)
                         .u8(c::HINT_SELECTMSG as u8)
@@ -2747,6 +2750,7 @@ impl Duel {
                     return Flow::Next;
                 }
                 let code = card.data.code;
+                self.md_prompt_card(move_player, target);
                 self.proc.emplace(Unit::SelectPosition {
                     player: move_player,
                     code,

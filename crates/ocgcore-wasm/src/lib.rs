@@ -60,6 +60,13 @@ pub type LogHandler = Option<unsafe extern "C" fn(*mut c_void, *const c_char, c_
 pub type StatChangeHandler =
     Option<unsafe extern "C" fn(*mut c_void, u32, u8, u32, u32, u32, u8, i32, i32)>;
 
+/// `OCG_CardStateHandler` (fork extension, md A11): payload, message serial, team, location, the
+/// `OCG_DuelQueryLocation` bytes and their length (valid only during the call).
+pub type CardStateHandler = Option<unsafe extern "C" fn(*mut c_void, u32, u8, u32, *const u8, u32)>;
+/// `OCG_BoardStateHandler` (fork extension, md A24): payload, message serial, nodes (0 / 1) and ten words, the five of
+/// `OCG_DuelQueryPlayerEx` for player 0 then for player 1 (valid only during the call).
+pub type BoardStateHandler = Option<unsafe extern "C" fn(*mut c_void, u32, u8, *const u32)>;
+
 /// `OCG_DuelOptions`.
 #[repr(C)]
 pub struct OcgDuelOptions {
@@ -415,6 +422,98 @@ pub unsafe extern "C" fn OCG_DuelSetStatChangeHandler(
             };
         }) as ocgcore::api::StatChangeHandler
     }));
+}
+
+/// `OCG_DuelSetCardStateHandler` (fork extension, md A11, `Duel::set_card_state_handler`); a null handler turns it off.
+#[no_mangle]
+pub unsafe extern "C" fn OCG_DuelSetCardStateHandler(
+    duel: *mut c_void,
+    handler: CardStateHandler,
+    flags: u32,
+    payload: *mut c_void,
+) {
+    // SAFETY: the C API's contract.
+    let Some(s) = (unsafe { state(duel) }) else {
+        return;
+    };
+    let Some(d) = s.duel.as_mut() else { return };
+    d.set_card_state_handler(
+        flags,
+        handler.map(|h| {
+            Box::new(move |c: &ocgcore::api::CardState| {
+                let len = u32::try_from(c.data.len()).unwrap_or(u32::MAX);
+                // SAFETY: the host's handler with the payload it gave; the bytes live through the call.
+                unsafe {
+                    h(
+                        payload,
+                        c.msg_serial,
+                        c.team,
+                        c.location,
+                        c.data.as_ptr(),
+                        len,
+                    )
+                };
+            }) as ocgcore::api::CardStateHandler
+        }),
+    );
+}
+
+/// `OCG_DuelSetBoardStateHandler` (fork extension, md A24, `Duel::set_board_state_handler`); a null handler turns it
+/// off.
+#[no_mangle]
+pub unsafe extern "C" fn OCG_DuelSetBoardStateHandler(
+    duel: *mut c_void,
+    handler: BoardStateHandler,
+    payload: *mut c_void,
+) {
+    // SAFETY: the C API's contract.
+    let Some(s) = (unsafe { state(duel) }) else {
+        return;
+    };
+    let Some(d) = s.duel.as_mut() else { return };
+    d.set_board_state_handler(handler.map(|h| {
+        Box::new(move |b: &ocgcore::api::BoardState| {
+            let words: Vec<u32> = b
+                .players
+                .iter()
+                .flat_map(|q| {
+                    [
+                        u32::from(q.can_summon),
+                        u32::from(q.can_set),
+                        u32::from(q.can_special_summon),
+                        q.summons_left,
+                        q.extra_summons,
+                    ]
+                })
+                .collect();
+            // SAFETY: the host's handler with the payload it gave; the words live through the call.
+            unsafe { h(payload, b.msg_serial, u8::from(b.nodes), words.as_ptr()) };
+        }) as ocgcore::api::BoardStateHandler
+    }));
+}
+
+/// `OCG_DuelQueryPlayerEffects` (fork extension, `Duel::query_player_effects`): six bytes per effect, the card code
+/// (little endian), the owner and the affected player; valid until the next call on this duel.
+#[no_mangle]
+pub unsafe extern "C" fn OCG_DuelQueryPlayerEffects(
+    duel: *mut c_void,
+    length: *mut u32,
+) -> *mut c_void {
+    // SAFETY: the C API's contract.
+    let Some(s) = (unsafe { state(duel) }) else {
+        return std::ptr::null_mut();
+    };
+    let bytes: Vec<u8> = s
+        .guarded("query_player_effects", Duel::query_player_effects)
+        .unwrap_or_default()
+        .iter()
+        .flat_map(|e| {
+            let c = e.code.to_le_bytes();
+            [c[0], c[1], c[2], c[3], e.owner, e.affects]
+        })
+        .collect();
+    // SAFETY: `length` is the caller's out parameter.
+    unsafe { give(s, bytes, length) }
 }
 
 /// `OCG_DuelProcess`: 0 end, 1 awaiting a response, 2 continue.

@@ -282,3 +282,46 @@ fn a_duel_runs_through_the_typed_exports_and_can_be_saved_and_restored() {
     unsafe { OCG_DestroyDuel(restored) };
     unsafe { OCG_DestroyDuel(duel) };
 }
+
+/// The md exports the browser build reads: card and board state reports, and the player effect list.
+#[test]
+fn the_card_state_board_state_and_player_effect_exports_report() {
+    unsafe extern "C" fn cards(
+        p: *mut c_void,
+        _serial: u32,
+        team: u8,
+        location: u32,
+        data: *const u8,
+        len: u32,
+    ) {
+        let out = unsafe { &mut *p.cast::<Vec<(u8, u32, usize)>>() };
+        let data = unsafe { std::slice::from_raw_parts(data, len as usize) };
+        out.push((team, location, data.len()));
+    }
+    unsafe extern "C" fn board(p: *mut c_void, _serial: u32, _nodes: u8, words: *const u32) {
+        let out = unsafe { &mut *p.cast::<Vec<[u32; 10]>>() };
+        out.push(unsafe { *words.cast::<[u32; 10]>() });
+    }
+    let (mut scripts, mut logs) = (Vec::new(), Vec::new());
+    let (_opts, duel) = started_duel(&mut scripts, &mut logs);
+    let mut states: Vec<(u8, u32, usize)> = Vec::new();
+    let mut boards: Vec<[u32; 10]> = Vec::new();
+    unsafe {
+        OCG_DuelSetCardStateHandler(duel, Some(cards), 0x1, (&raw mut states).cast());
+        OCG_DuelSetBoardStateHandler(duel, Some(board), (&raw mut boards).cast());
+    }
+    while unsafe { OCG_DuelProcess(duel) } == 2 {}
+    let zones: Vec<(u8, u32)> = states.iter().take(4).map(|s| (s.0, s.1)).collect();
+    assert_eq!(zones, [(0, 0x4), (0, 0x8), (1, 0x4), (1, 0x8)]);
+    assert!(states.iter().all(|s| s.2 > 0));
+    assert_eq!(boards.first().map(|w| w[3]), Some(1), "{boards:?}");
+    let mut len = 9u32;
+    let p = unsafe { OCG_DuelQueryPlayerEffects(duel, &mut len) };
+    assert!(!p.is_null() || len == 0);
+    assert_eq!(len, 0, "vanilla decks: no effect on a player");
+    unsafe {
+        OCG_DuelSetCardStateHandler(duel, None, 0, std::ptr::null_mut());
+        OCG_DuelSetBoardStateHandler(duel, None, std::ptr::null_mut());
+        OCG_DestroyDuel(duel);
+    }
+}

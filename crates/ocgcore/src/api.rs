@@ -983,7 +983,12 @@ impl Duel {
             _ => Dest::Deck,
         };
         let p = player.unwrap_or(self.core.reason_player);
-        self.card_capable_cost_to(dest, card, p, 1, re)
+        let ok = self.card_capable_cost_to(dest, card, p, 1, re);
+        if ok {
+            // md A35, as above.
+            self.note_releasable(&[card]);
+        }
+        ok
     }
 
     pub(crate) fn reason_player_value(&self) -> u8 {
@@ -4591,7 +4596,12 @@ impl Duel {
             SendTo::Hand => Dest::Hand,
         };
         let p = player.unwrap_or(self.core.reason_player);
-        self.card_capable_cost_to(dest, card, p, pos, re)
+        let ok = self.card_capable_cost_to(dest, card, p, pos, re);
+        if ok {
+            // md A35: what a procedure's condition could pay with.
+            self.note_releasable(&[card]);
+        }
+        ok
     }
 
     pub(crate) fn change_positions(&mut self, cards: Vec<CardId>, positions: [u8; 4], flag: u32) {

@@ -417,7 +417,9 @@ impl Duel {
     /// The Main Monster Zones of `side` holding a card `proc` could use as material: what its target's
     /// selections offer (md A29, A31, the client's per-card predicate, `duel.dll` 0x180603540). A procedure whose target
     /// selects nothing: the cards its condition finds releasable (through `Card.IsReleasable`,
-    /// `Card.IsReleasableByEffect`, `Duel.GetReleaseGroup` or `Duel.CheckReleaseGroup`).
+    /// `Card.IsReleasableByEffect`, `Duel.GetReleaseGroup` or `Duel.CheckReleaseGroup`) or able to
+    /// pay a cost (md A35: the `Card.IsAbleTo*AsCost` family, as Cyber Eltanin's banish of every
+    /// LIGHT Machine).
     fn material_zones(
         &mut self,
         target: CardId,

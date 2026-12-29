@@ -142,6 +142,10 @@ The C API is provided by `crates/ocgcore-wasm`, which builds to a wasm module; t
 
 ## License
 
-Free/libre and open source software, licensed under the GNU Affero General Public License, version 3 or later, like EDOPro's core. See [LICENSE](LICENSE) and [COPYING](COPYING).
+MIT. See [LICENSE](LICENSE).
+
+The port derives from the EDOPro fork of YGOPro core, which was
+AGPL-3.0-or-later; the notices of the works it builds on (edo9300's engine,
+Fluorohydride's core and the bundled Lua) are kept in [LICENSE](LICENSE).
 
 Yu-Gi-Oh! is a trademark of Shueisha and Konami. This is not affiliated with or endorsed by Shueisha or Konami.

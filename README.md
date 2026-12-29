@@ -73,7 +73,7 @@ There are three interfaces to the same duel:
 |---|---|
 | Typed: `Duel::next` / `Duel::answer` | Rust programs. Typed requests and responses; answers are checked. Recommended. |
 | Bytes: `process` / `take_messages` / `respond` (cargo feature `byte-api`) | Hosts that read this fork's binary message format |
-| C ABI: `crates/ocgcore-wasm` | JS or C hosts, through wasm |
+| C ABI: `crates/ocgcore-wasm` | A JS or other wasm-capable host; built only as a wasm module |
 
 You supply a `Host`, which looks up card data and card scripts. In outline:
 

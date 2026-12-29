@@ -6894,7 +6894,9 @@ impl Duel {
         if info.code != 0 {
             self.run_card_script(id, script);
         }
-        let placed = self.place_card(info.controller, id, loc, info.sequence);
+        // Upstream passes `(uint8_t)info.seq` to `add_card`, after checking the full value above.
+        let sequence = u32::from(info.sequence.to_le_bytes()[0]);
+        let placed = self.place_card(info.controller, id, loc, sequence);
         self.cards[id.0 as usize].position = u32::from(info.position.bits());
         if placed {
             // `enable_field_effect(true)` for cards in a non-field location or faceup on the field;
@@ -7951,6 +7953,40 @@ mod tests {
         assert!(duel.new_card(card(Location::MZONE, 7)).is_err());
         assert!(duel.new_card(card(Location::SZONE, 8)).is_err());
         assert_eq!(duel.cards.len(), 0, "the two refused cards are not created");
+    }
+
+    #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
+    fn a_starting_sequence_is_placed_by_its_low_byte() {
+        // Upstream `OCG_DuelNewCard` calls `add_card` with `(uint8_t)info.seq`: in the deck 0 is
+        // the top, 1 the bottom and anything else the top with a shuffle.
+        let card = |code, sequence| NewCard {
+            team: Player::One,
+            duelist: 0,
+            controller: Player::One,
+            code,
+            location: Location::DECK,
+            sequence,
+            position: Position::FACEDOWN_DEFENSE,
+        };
+        let d = Duel::builder(NoHost)
+            .seed([1, 2, 3, 4])
+            .card(card(1, 0))
+            .card(card(2, 256))
+            .card(card(3, 257))
+            .build()
+            .unwrap();
+        // the deck's list runs from the bottom to the top
+        let codes: Vec<u32> = d.field.players[0]
+            .main
+            .iter()
+            .map(|id| d.cards[id.0 as usize].data.code)
+            .collect();
+        assert_eq!(codes, [3, 1, 2]);
+        assert!(!d.core.adjust.shuffle_deck_check[0]);
     }
 
     #[test]

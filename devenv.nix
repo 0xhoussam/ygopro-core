@@ -27,7 +27,7 @@
       inputs.fenix.packages.${pkgs.system}.targets.wasm32-unknown-unknown.latest.rust-std
     ])
     pkgs.cargo-fuzz # the fuzz driver: fenix ships no cargo subcommand
-    pkgs.valgrind # memory checking the C Lua FFI and the oracle harness
+    pkgs.valgrind # memory checking the C Lua FFI
   ];
 
   # emscripten needs a writable cache dir

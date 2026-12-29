@@ -456,7 +456,7 @@ idle list, both players' quick effects chaining on each other, hint timings (`sp
 activation inside a phase window, the Damage Step flag restrictions during an attack, and event-keyed
 `QUICK_O` (plain and delayed) and `QUICK_F` on a Normal Summon.
 Still refused/asserted: continuous effects on `EVENT_FREE_CHAIN` or a phase event, trigger effects keyed by a
-phase event, `pheff` `EFFECT_SET_CONTROL` entries in the phase window, the obsolete ignition priority, chain limits
+phase event, `pheff` `EFFECT_SET_CONTROL` entries in the phase window, the obsolete ignition priority *(resolved below)*, chain limits
 (`SetChainLimit`), `check_cteffect_hint` (Continuous Traps), and quick effects with field-only/global
 registration.
 
@@ -1243,8 +1243,10 @@ The `previous.*` snapshot (code, second code, type, level, rank, attribute, race
   gate of every change is exactly those plus `duelbench golden check` and a `duelbench deck`
   comparison. Nothing else refers to a workflow, and the upstream C++ workflow
   (`oracle/ci/ygopro-core.yml`, gone with `oracle/`) is not affected.
-- Phase 9 is otherwise not started: no long random-player runs, fuzzing, sanitizer runs, benchmarks,
-  `docs/upstream-map.md` generator, or removal of the old build files.
+- Phase 9 was otherwise not started when this was written: no long random-player runs, fuzzing,
+  sanitizer runs, benchmarks, `docs/upstream-map.md` generator, or removal of the old build files.
+  *(Since then: a `fuzz/` target and Valgrind and Miri runs, in the "closing the remaining gaps"
+  slice below.)*
 
 ## Upstream map generator (plan sections 8 and 9, partial)
 
@@ -1588,7 +1590,7 @@ Findings from reading upstream and the current port:
 
 ## Phase 9 (started): decoder robustness test
 
-`message::tests::arbitrary_payloads_decode_without_panicking_and_round_trip` feeds 20,000 deterministic pseudo-random payloads to `Message::decode` and checks that nothing panics and every decodable payload re-encodes byte for byte. This is a stand-in for the planned `cargo-fuzz` target, which needs a nightly toolchain and is not set up. The million-duel run, response fuzzing at every request, sanitizer builds, benchmarks, coverage report and the move of the C++ into `oracle/` have not started.
+`message::tests::arbitrary_payloads_decode_without_panicking_and_round_trip` feeds 20,000 deterministic pseudo-random payloads to `Message::decode` and checks that nothing panics and every decodable payload re-encodes byte for byte. This is a stand-in for the planned `cargo-fuzz` target, which needs a nightly toolchain and is not set up *(set up in the "closing the remaining gaps" slice below)*. The million-duel run, response fuzzing at every request, sanitizer builds, benchmarks, coverage report and the move of the C++ into `oracle/` have not started.
 
 ## Slice 59: MSG_SELECT_BATTLECMD direct-attack flag
 
@@ -2416,3 +2418,4 @@ Work following the audit of what is still missing (unported behaviour, verificat
 - `scripts/build-wasm.sh` names the missing Rust library sources instead of failing inside cargo: it checks the directory `RUST_LIB_SRC` (or the active rustc's sysroot) points at and prints how to provide it (`rustup component add rust-src`, the devenv toolchain, or `RUST_LIB_SRC`).
 - The CI is removed: `.github/workflows/rust.yml`, both the `test` and `wasm` jobs, is deleted. The checks it ran (`cargo test --workspace`, the `-D warnings` build, the corpus-backed tests, the Emscripten wasm build) are run locally, and the standing gate of a change is those plus `duelbench golden check` and a `duelbench deck` comparison. See "CI for the Rust port (removed)".
 - Docs corrected. `AGENTS.md` listed environment variables nothing under `crates/` reads (`OCG_SHOW_LOGS`, `OCG_PROBE_PRINT`, `OCG_TRACE_FRAMES`, `OCG_BENCH_SEEDS`, `DIFF_ALL`/`DIFF_LIMIT`/`DIFF_SEEDS`) and now lists the ones it does read. The "silent stubs that only record the call" sentence in `AGENTS.md` and `docs/RUST_PORT.md` was wrong: the call is recorded, but the next `process` step raises `Unsupported` and stops the duel. `docs/MIGRATION.md` no longer claims the byte API is wire-compatible with the C++ core without saying that is *this fork's* core (it points at the Fork extensions list above), and no longer offers the C ABI shim to native C/C++ clients — the crate is built as an Emscripten module, so it serves a JS or other wasm-capable host. This file's own reference to the damage-step test named a test that did not exist (`..._runs_the_battle_either_way`), so filtering on it ran 0 tests and passed; it names the real one.
+- `Duel::new_card` places a card by the low byte of its sequence, as upstream does (`add_card(..., (uint8_t)info.seq)`), after checking the full value. Once any sequence was accepted, `LOCATION_DECK` with 256 or 257 started on top of the deck and asked for a shuffle instead of going to the top or the bottom without one. Test: `a_starting_sequence_is_placed_by_its_low_byte`.

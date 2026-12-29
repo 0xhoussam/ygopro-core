@@ -107,6 +107,9 @@ bytes.
 - **The gate.** Unported effect shapes make the duel stop loudly (panic or
   `Unsupported`), never silently diverge. `duel.unported_calls()` lists the stubbed script
   functions a running duel met.
+- **Starting locations in the C ABI.** `OCG_DuelNewCard` refuses a `loc` that does not fit one
+  byte (`LOCATION_FZONE`, `LOCATION_PZONE`, `LOCATION_DECKBOT`): it logs an error and creates no
+  card.
 - **Pointer-ordered containers.** The C++ core orders some `MSG_CARD_HINT` sequences by pointer;
   the Rust core is deterministic. These rows can differ without either being wrong.
 - **Out-of-bounds reads in C++.** A few C++ queries index two-player arrays with `PLAYER_NONE`

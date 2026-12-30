@@ -14,7 +14,7 @@ The original C++ sources have been removed (they remain in git history).
 
 Some unported paths inside otherwise supported features fail differently: they `assert!` (a panic) or raise a Lua script error.
 
-In the last full-corpus audit every one of the 13,456 scripted cards played (`crates/ocg-harness/golden/audit.txt`). Each card was played on its own, so combinations of cards can still be refused.
+In the last full-corpus audit every one of the 13,647 audited cards (official and GOAT) played (`crates/ocg-harness/golden/audit.txt`). Each card was played on its own, so combinations of cards can still be refused.
 
 | Document | Contents |
 |---|---|

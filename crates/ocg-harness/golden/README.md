@@ -19,7 +19,7 @@ Deck files list the main deck codes, then `extra:` and the Extra Deck codes. Nee
 `TYPED=1 PSEEDS=2 CAP=300 duelbench probe all` plays every card that has a script (three copies in a vanilla deck, two seeds,
 through the typed `Duel::next` / `answer` interface). A card the engine refuses ends the duel with `DuelError::Unsupported`
 and its reason is printed after the card code; a line that ends after `ok N/N` is a card that plays. The checked-in file lists
-13,456 cards, all of which play. It only covers what a card registers while it is played alone: an effect that a script
+13,647 cards (`cards.cdb` plus the GOAT entries), all of which play. Rush, skill, pre-release and unofficial-database cards are not in it. It only covers what a card registers while it is played alone: an effect that a script
 registers later, in combination with other cards, can still be refused (the error then names the effect).
 
 ## Save / restore check

@@ -459,16 +459,19 @@ impl<'a> Gate<'a> {
             && d.handler.is_some()
     }
 
-    /// `EVENT_CUSTOM + n`: raised only by `Duel.RaiseEvent` / `Duel.RaiseSingleEvent`, both ported.
+    /// `EVENT_CUSTOM + n`: raised only by `Duel.RaiseEvent` / `Duel.RaiseSingleEvent`, both ported. `n` is usually a card id,
+    /// and the GOAT, Rush and unofficial ids are large enough to carry the sum past `0x2000_0000`.
     fn custom_event(&self) -> bool {
-        let d = self.d;
-        d.code & 0x1000_0000 != 0 && d.code & 0xe000_0000 == 0
+        u64::from(self.d.code) >= c::EVENT_CUSTOM
     }
 
     /// slice Z1: a card-id-sized code (`Duel.RaiseEvent(c, id, ...)`) is as inert as a custom event: only the script raises it.
+    /// So is a number below the first event of the core (`Duel.RaiseSingleEvent(c, 1, ...)`, Manticore of Darkness GOAT).
     fn script_event(&self) -> bool {
-        let d = self.d;
-        self.custom_event() || CARD_ID_CODES.contains(&u64::from(d.code))
+        let code = u64::from(self.d.code);
+        self.custom_event()
+            || CARD_ID_CODES.contains(&code)
+            || (1..c::EVENT_STARTUP).contains(&code)
     }
 
     /// A trigger on the card itself (`process_single_event`) for an event whose single-event raise sites are all ported.
@@ -507,7 +510,7 @@ impl<'a> Gate<'a> {
             && (SINGLE_TRIGGER_EVENTS.contains(&u64::from(d.code))
                 || (kind & c::EFFECT_TYPE_CONTINUOUS != 0
                     && GROUP_ONLY_EVENTS.contains(&u64::from(d.code)))
-                || self.custom_event()
+                || self.script_event()
                 || self.counter_event())
             && d.handler.is_some()
     }
@@ -1360,11 +1363,12 @@ impl<'a> Gate<'a> {
                         || TOSS_CODES.contains(&u64::from(d.code))
                         || self.counter_event()
                         || self.rcounter_replace()
-                        || self.custom_event()
+                        || self.script_event()
                         || phase_event_code(u64::from(d.code)))
                     && d.handler.is_some()
                     && (u64::from(d.range) & (c::LOCATION_DECK | c::LOCATION_EXTRA) == 0
-                        || DECK_RANGE_CONTINUOUS_EVENTS.contains(&u64::from(d.code))))
+                        || DECK_RANGE_CONTINUOUS_EVENTS.contains(&u64::from(d.code))
+                        || self.script_event()))
         }
     }
 

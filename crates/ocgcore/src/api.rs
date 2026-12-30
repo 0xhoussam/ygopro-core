@@ -9221,6 +9221,77 @@ mod tests {
         miri,
         ignore = "creates a Lua state: Miri cannot execute the C Lua library"
     )]
+    fn script_events_outside_the_core_codes_reach_their_listeners() {
+        // A GOAT-sized card id as a raw event code and on top of `EVENT_CUSTOM`, and the single event 1.
+        struct Events(std::rc::Rc<std::cell::RefCell<Vec<String>>>);
+        impl Host for Events {
+            fn card_data(&mut self, code: u32) -> Option<CardData> {
+                Some(CardData {
+                    code,
+                    card_type: 0x21,
+                    level: 4,
+                    ..CardData::default()
+                })
+            }
+            fn load_script(&mut self, _: &str) -> Option<Cow<'_, [u8]>> {
+                Some(Cow::Borrowed(
+                    b"local id = 504700001
+                    local s = _G['c'..id]
+                    local function add(c, kind, code, op)
+                        local e = Effect.CreateEffect(c)
+                        e:SetType(kind)
+                        e:SetCode(code)
+                        if kind & 2 ~= 0 then e:SetRange(0xff) end
+                        e:SetOperation(op)
+                        c:RegisterEffect(e)
+                    end
+                    local function log(m) return function() Debug.Message(m) end end
+                    function s.initial_effect(c)
+                        add(c, 0x802, 1000, function(e)
+                            Duel.RaiseEvent(c, id, e, 0, 0, 0, 0)
+                            Duel.RaiseSingleEvent(c, 1, e, 0, 0, 0, 0)
+                            Duel.RaiseSingleEvent(c, 0x10000000 + id, e, 0, 0, 0, 0)
+                        end)
+                        add(c, 0x802, id, log('raw'))
+                        add(c, 0x801, 1, log('one'))
+                        add(c, 0x801, 0x10000000 + id, log('custom'))
+                    end" as &[u8],
+                ))
+            }
+            fn log(&mut self, _: LogKind, m: &str) {
+                self.0.borrow_mut().push(m.to_owned());
+            }
+        }
+        let log = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let mut d = Duel::builder(Events(log.clone()))
+            .seed([1, 2, 3, 4])
+            .card(NewCard {
+                team: Player::One,
+                duelist: 0,
+                controller: Player::One,
+                code: 504_700_001,
+                location: Location::HAND,
+                sequence: 0,
+                position: Position::FACEDOWN_DEFENSE,
+            })
+            .build()
+            .unwrap();
+        d.start();
+        for _ in 0..100 {
+            if d.try_process().unwrap() != crate::processor::Status::Continue {
+                break;
+            }
+        }
+        let mut got = log.borrow().clone();
+        got.sort();
+        assert_eq!(got, ["custom", "one", "raw"]);
+    }
+
+    #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
     fn effect_values_call_the_script_function_with_card_effect_and_extra_args() {
         let card = NewCard {
             team: Player::One,

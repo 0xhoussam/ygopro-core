@@ -1494,6 +1494,20 @@ impl Duel {
         }
     }
 
+    /// The declared attack no longer exists: a battle forced while it was being responded to
+    /// (`Duel.ForceAttack`: Last Turn on an attack declaration) has cleared the attacker. The Battle
+    /// Step goes on as after a canceled attack. Upstream reads the null attacker here.
+    fn attack_lost(&mut self, forced_attack: bool) -> Flow {
+        self.core.battle.chain_attack = false;
+        self.reset_phase(c::PHASE_DAMAGE as u32);
+        self.adjust_all();
+        if forced_attack {
+            self.set_returns_i32(2);
+            return Flow::goto(BattleStep::Choose);
+        }
+        Flow::Restart
+    }
+
     /// Upstream: `field::process(Processors::BattleCommand&)`.
     pub(super) fn battle_command(
         &mut self,
@@ -2061,7 +2075,9 @@ impl Duel {
                 Flow::Next
             }
             BattleStep::SkipCheck => {
-                let attacker = self.core.battle.attacker.expect("attacking");
+                let Some(attacker) = self.core.battle.attacker else {
+                    return self.attack_lost(forced_attack);
+                };
                 if !self
                     .filter_player_effect(tp.id(), c::EFFECT_SKIP_BP)
                     .is_empty()
@@ -2091,7 +2107,9 @@ impl Duel {
                 Flow::Next
             }
             BattleStep::Check => {
-                let attacker = self.core.battle.attacker.expect("attacking");
+                let Some(attacker) = self.core.battle.attacker else {
+                    return self.attack_lost(forced_attack);
+                };
                 if self
                     .card_is_affected_by_effect(attacker, c::EFFECT_ATTACK_DISABLED as u32)
                     .is_some()

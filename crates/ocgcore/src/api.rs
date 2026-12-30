@@ -7045,8 +7045,12 @@ impl Duel {
     /// Like the C++, a request naming more than one location, or a zone that is already in use,
     /// is ignored (no card is created) and reported as success.
     ///
+    /// A location without a list (`LOCATION_OVERLAY`, the field zones, 0) is accepted like
+    /// upstream: the card is created and controlled but joins no zone list.
+    ///
     /// # Errors
-    /// [`BuildError::Unsupported`] for locations or duelist indices not ported yet.
+    /// [`BuildError::Unsupported`] when the sequence of a `LOCATION_MZONE` / `LOCATION_SZONE` card
+    /// exceeds the zone array (7 / 8 slots). Every other location ignores the sequence, as upstream.
     /// Upstream: `duel::new_card` (allocation, `read_card`, registration with the interpreter).
     pub fn new_card(&mut self, info: NewCard) -> Result<(), BuildError> {
         self.record_input(crate::record::Input::NewCard(info));
@@ -7092,22 +7096,12 @@ impl Duel {
             return Ok(());
         }
         let loc = info.location.bits();
-        if ![
-            field::DECK,
-            field::HAND,
-            field::EXTRA,
-            field::GRAVE,
-            field::REMOVED,
-            field::MZONE,
-            field::SZONE,
-        ]
-        .contains(&loc)
-        {
-            return Err(BuildError::Unsupported("starting location (only deck, hand, extra, grave, banished, monster and spell zones)"));
-        }
-        if info.sequence > 31
-            || (loc == field::MZONE && info.sequence > 6)
-            || (loc == field::SZONE && info.sequence > 7)
+        // Upstream has no location whitelist and no sequence limit: `is_location_useable` reads the
+        // sequence only of the locations that index a slot with it (`LOCATION_MZONE`, `list_mzone`
+        // has 7 slots, `LOCATION_SZONE` has 8), and `field::add_card` leaves the card in no list for
+        // the others (`LOCATION_OVERLAY`, the field zones, 0), where any sequence is accepted. This
+        // check is that slot-array bound: `add_card` would otherwise index past the array.
+        if (loc == field::MZONE && info.sequence > 6) || (loc == field::SZONE && info.sequence > 7)
         {
             return Err(BuildError::Unsupported("zone sequence out of range"));
         }
@@ -7131,7 +7125,9 @@ impl Duel {
         if info.code != 0 {
             self.run_card_script(id, script);
         }
-        let placed = self.place_card(info.controller, id, loc, info.sequence);
+        // Upstream passes `(uint8_t)info.seq` to `add_card`, after checking the full value above.
+        let sequence = u32::from(info.sequence.to_le_bytes()[0]);
+        let placed = self.place_card(info.controller, id, loc, sequence);
         self.cards[id.0 as usize].position = u32::from(info.position.bits());
         if placed {
             // `enable_field_effect(true)` for cards in a non-field location or faceup on the field;
@@ -8434,6 +8430,116 @@ mod tests {
         d.start();
         d.process();
         assert!(d.groups.len() < 100, "{} groups are stored", d.groups.len());
+    }
+
+    #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
+    fn a_card_can_start_in_a_location_without_a_list() {
+        // Upstream `OCG_DuelNewCard` has no location whitelist: `is_location_useable` accepts
+        // `LOCATION_OVERLAY` and 0, and `field::add_card` leaves the card in no zone list.
+        let card = |location| NewCard {
+            team: Player::One,
+            duelist: 0,
+            controller: Player::One,
+            code: 4001,
+            location,
+            sequence: 0,
+            position: Position::FACEUP_ATTACK,
+        };
+        let d = Duel::builder(NoHost)
+            .seed([1, 2, 3, 4])
+            .card(card(Location::OVERLAY))
+            .card(card(Location::empty()))
+            .build()
+            .unwrap();
+        assert_eq!(d.cards.len(), 2);
+        for (i, loc) in [(0usize, 0x80u8), (1, 0)] {
+            let c = &d.cards[i];
+            assert_eq!(c.location, loc);
+            assert_eq!(c.controller, Some(Player::One));
+            assert_eq!(c.position, u32::from(Position::FACEUP_ATTACK.bits()));
+        }
+        let pf = &d.field.players[0];
+        assert!(
+            pf.main.is_empty()
+                && pf.hand.is_empty()
+                && pf.grave.is_empty()
+                && pf.removed.is_empty()
+                && pf.extra.is_empty()
+                && pf.mzone.iter().all(Option::is_none)
+                && pf.szone.iter().all(Option::is_none)
+        );
+    }
+
+    #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
+    fn a_location_without_a_list_ignores_its_sequence() {
+        // Upstream `field::is_location_useable` reads the sequence only of `LOCATION_MZONE` and
+        // `LOCATION_SZONE`; for a location without a list any sequence is accepted. The check that
+        // remains is the slot-array bound of those two zones.
+        let card = |location, sequence| NewCard {
+            team: Player::One,
+            duelist: 0,
+            controller: Player::One,
+            code: 4001,
+            location,
+            sequence,
+            position: Position::FACEUP_ATTACK,
+        };
+        let d = Duel::builder(NoHost)
+            .seed([1, 2, 3, 4])
+            .card(card(Location::OVERLAY, 100))
+            .card(card(Location::empty(), u32::MAX))
+            .build()
+            .unwrap();
+        assert_eq!(d.cards.len(), 2, "both cards were created");
+        for (i, loc) in [(0usize, 0x80u8), (1, 0)] {
+            assert_eq!(d.cards[i].location, loc);
+        }
+        let mut duel = Duel::builder(NoHost).seed([1, 2, 3, 4]).build().unwrap();
+        assert!(duel.new_card(card(Location::MZONE, 7)).is_err());
+        assert!(duel.new_card(card(Location::SZONE, 8)).is_err());
+        assert_eq!(duel.cards.len(), 0, "the two refused cards are not created");
+    }
+
+    #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
+    fn a_starting_sequence_is_placed_by_its_low_byte() {
+        // Upstream `OCG_DuelNewCard` calls `add_card` with `(uint8_t)info.seq`: in the deck 0 is
+        // the top, 1 the bottom and anything else the top with a shuffle.
+        let card = |code, sequence| NewCard {
+            team: Player::One,
+            duelist: 0,
+            controller: Player::One,
+            code,
+            location: Location::DECK,
+            sequence,
+            position: Position::FACEDOWN_DEFENSE,
+        };
+        let d = Duel::builder(NoHost)
+            .seed([1, 2, 3, 4])
+            .card(card(1, 0))
+            .card(card(2, 256))
+            .card(card(3, 257))
+            .build()
+            .unwrap();
+        // the deck's list runs from the bottom to the top
+        let codes: Vec<u32> = d.field.players[0]
+            .main
+            .iter()
+            .map(|id| d.cards[id.0 as usize].data.code)
+            .collect();
+        assert_eq!(codes, [3, 1, 2]);
+        assert!(!d.core.adjust.shuffle_deck_check[0]);
     }
 
     #[test]

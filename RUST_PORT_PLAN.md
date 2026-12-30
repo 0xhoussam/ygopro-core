@@ -172,7 +172,7 @@ pub enum Step<'a> {
 - The host returns script source instead of calling back into the duel, which removes the re-entrant `OCG_LoadScript`.
 - Errors are `thiserror` enums. Nothing panics on bad input from scripts or players.
 - `Duel` is `Send`, not `Sync`. `Drop` closes the Lua state.
-- Licence stays AGPL-3.0-or-later, which also binds the project that links this crate. Files derived from the C++ keep the original copyright lines.
+- The licence is MIT. It was AGPL-3.0-or-later while the port tracked upstream. Files derived from the C++ keep the original copyright lines.
 
 ### 4.7 Conventions for idiomatic code
 

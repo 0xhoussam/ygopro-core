@@ -383,15 +383,23 @@ fn typed_answer(
             let ocgcore::message::Message::AnnounceCard { options, .. } = &request.message else {
                 return None;
             };
-            let codes: Vec<u32> = corpus.codes().collect();
-            (0..4000).find_map(|_| {
-                let code = codes[below(r, codes.len())];
-                corpus
-                    .card(code)
-                    .map(ocgcore::api::CardData::from)
-                    .filter(|cd| ocgcore::protocol::is_declarable(cd, &options.0))
-                    .map(|_| R::Code(code))
-            })?
+            // every declarable card, sorted: a narrow filter is never missed and a seed replays (`codes` is unordered)
+            let mut codes: Vec<u32> = corpus
+                .codes()
+                .filter(|code| {
+                    corpus.card(*code).is_some_and(|row| {
+                        ocgcore::protocol::is_declarable(
+                            &ocgcore::api::CardData::from(row),
+                            &options.0,
+                        )
+                    })
+                })
+                .collect();
+            if codes.is_empty() {
+                return None;
+            }
+            codes.sort_unstable();
+            R::Code(codes[below(r, codes.len())])
         }
         S::Hand => R::Hand([RpsHand::Scissors, RpsHand::Rock, RpsHand::Paper][below(r, 3)]),
     })
@@ -584,12 +592,16 @@ fn main() {
         r.join("corpus/CardScripts"),
         r.join("corpus/BabelCDB/cards.cdb"),
     );
-    let corpus = Corpus::load(
-        &[&cdb],
-        vec![cs.clone(), cs.join("official"), cs.join("unofficial")],
-    )
-    .unwrap();
     let mode = std::env::args().nth(1).unwrap_or_else(|| "vanilla".into());
+    let mut dirs = vec![cs.clone(), cs.join("official"), cs.join("unofficial")];
+    let goat = cdb.with_file_name("goat-entries.cdb");
+    let mut cdbs = vec![cdb.as_path()];
+    // the audit also covers the GOAT cards; the other modes keep their card pool
+    if mode == "probe" {
+        dirs.push(cs.join("goat"));
+        cdbs.push(goat.as_path());
+    }
+    let corpus = Corpus::load(&cdbs, dirs).unwrap();
     let (seeds, cap) = (env_num("SEEDS", 200), env_num("CAP", 3000));
     let mut scripts: Scripts = Scripts::default();
     for e in std::fs::read_dir(&cs).unwrap().flatten() {
@@ -606,9 +618,11 @@ fn main() {
     let mut vanilla: Vec<u32> = corpus
         .codes()
         .filter(|c| {
+            // (not the GOAT entries, so the filler of the audit stays the same)
             corpus
                 .card(*c)
                 .is_some_and(|r| r.typ == 0x11 && r.level <= 4 && *c > 100_000)
+                && !(504_000_000..505_000_000).contains(c)
         })
         .collect();
     vanilla.sort_unstable();

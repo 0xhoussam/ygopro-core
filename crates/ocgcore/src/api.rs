@@ -252,6 +252,19 @@ pub enum HandPlaceKind {
     Current = 3,
 }
 
+/// What passing a response window gives up (fork extension, md A33: [`Duel::query_last_chance`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LastChance {
+    /// Once the Battle Phase begins, a card forbids the player activations it allows now ("your opponent cannot
+    /// activate cards or effects during the Battle Phase").
+    pub battle_lock: bool,
+    /// The other player has a face-up Attack Position monster that, while it attacks, forbids the player activations
+    /// or is unaffected by effects. Only on the other player's turn.
+    pub attack_lock: bool,
+    /// Per option of the prompt, in its order: the effect cannot be activated in any phase asked about.
+    pub expires: Vec<bool>,
+}
+
 /// The place mask of a hand card's idle command (fork extension, md A17: [`Duel::query_hand_place`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HandPlace {
@@ -7207,6 +7220,19 @@ impl Duel {
     /// state, draws nothing from the RNG and writes no message.
     pub fn query_hand_place(&mut self, team: u8, response: i32) -> Option<HandPlace> {
         self.hand_place(team, response)
+    }
+
+    /// Fork extension, the last chance query (md A33, the md client's Auto setting, which asks a player to respond when a
+    /// usable effect is about to lose its last chance): while `team` answers `MSG_SELECT_CHAIN`, which options could not
+    /// be activated in any of `phases` (a mask of `PHASE_*`), and whether the Battle Phase or an attack would bring
+    /// locks on the player's activations. See [`LastChance`]. `None` when the duel does not wait for that prompt of that
+    /// player.
+    ///
+    /// It runs the activation check's own conditions, with the phase (and the attacker) set as they will be, and puts
+    /// both back; costs, targets and the zone a card would need are not looked at. It changes no duel state, draws nothing from the RNG and writes
+    /// no message.
+    pub fn query_last_chance(&mut self, team: u8, phases: u32) -> Option<LastChance> {
+        self.last_chance(team, phases)
     }
 
     /// Number of cards in a location. Upstream: `OCG_DuelQueryCount`.

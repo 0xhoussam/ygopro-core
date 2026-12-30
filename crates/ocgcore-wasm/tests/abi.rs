@@ -134,6 +134,13 @@ fn a_duel_runs_through_the_c_abi() {
         0,
         "no tenth summonable card"
     );
+    let mut last = [9u32; 2];
+    assert_eq!(
+        unsafe { OCG_DuelQueryLastChance(duel, 0, 0x200, last.as_mut_ptr(), 2) },
+        0,
+        "the idle prompt is no response window"
+    );
+    assert_eq!(last, [9, 9]);
     unsafe { OCG_DestroyDuel(duel) };
 }
 

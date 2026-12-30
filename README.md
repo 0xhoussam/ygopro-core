@@ -130,6 +130,7 @@ The C API is provided by `crates/ocgcore-wasm`, which builds to a wasm module; t
 | `OCG_DuelSetStatChangeHandler` | Callback for monster ATK/DEF changes |
 | `OCG_DuelQueryPlayer`, `OCG_DuelQueryPlayerEx` | What a player can still summon or set this turn |
 | `OCG_DuelQueryHandPlace` | The zones a hand card's command could use |
+| `OCG_DuelQueryLastChance` | Which effects of a response window could not be activated in a later phase |
 | `OCGX_Next`, `OCGX_Answer`, `OCGX_LastError` | The typed interface in a compact binary form (`ocgcore::protocol_wire`). Use this or the byte functions on a duel, not both |
 | `OCGX_Record`, `OCGX_Restore` | Save and restore a duel |
 

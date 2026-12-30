@@ -740,6 +740,39 @@ pub unsafe extern "C" fn OCG_DuelQueryHandPlace(
     1
 }
 
+/// `OCG_DuelQueryLastChance` (fork extension, md A33, `Duel::query_last_chance`): what passing the `MSG_SELECT_CHAIN`
+/// that `team` answers gives up, for the later `phases` (a `PHASE_*` mask). Writes up to `n` words to `out`: the locks
+/// (bit 0 the Battle Phase, bit 1 an attack), then one word per option (1: it cannot be activated in any of the phases).
+/// Returns the number of words there are, or 0 (nothing written) when there is no answer.
+#[no_mangle]
+pub unsafe extern "C" fn OCG_DuelQueryLastChance(
+    duel: *mut c_void,
+    team: u8,
+    phases: u32,
+    out: *mut u32,
+    n: u32,
+) -> c_int {
+    // SAFETY: the C API's contract.
+    let Some(s) = (unsafe { state(duel) }) else {
+        return 0;
+    };
+    let Some(q) = s
+        .guarded("query_last_chance", |d| d.query_last_chance(team, phases))
+        .flatten()
+    else {
+        return 0;
+    };
+    let mut words = vec![u32::from(q.battle_lock) | u32::from(q.attack_lock) << 1];
+    words.extend(q.expires.iter().map(|&x| u32::from(x)));
+    if !out.is_null() {
+        // SAFETY: `out` points to `n` `u32`s (the caller's contract).
+        unsafe {
+            std::ptr::copy_nonoverlapping(words.as_ptr(), out, words.len().min(n as usize));
+        }
+    }
+    c_int::try_from(words.len()).unwrap_or(0)
+}
+
 /// `OCG_DuelQuery`: one card; null when there is none.
 #[no_mangle]
 pub unsafe extern "C" fn OCG_DuelQuery(

@@ -117,6 +117,12 @@ pub struct StateData {
     /// Non-zero while a script is being loaded; actions are forbidden then.
     /// Upstream: `interpreter::no_action`.
     pub(super) no_action: std::cell::Cell<u32>,
+    /// Fork (md A40): only the functions of `readers` may be called; the others raise an error.
+    pub(super) read_only: std::cell::Cell<bool>,
+    /// Fork (md A40): a read-only run called something else.
+    pub(super) refused: std::cell::Cell<bool>,
+    /// Fork (md A40): the native functions that change nothing ([`super::native::reads_only`]).
+    pub(super) readers: std::cell::RefCell<std::collections::HashSet<usize>>,
     /// The Lua thread that is running now (a native's thread while one runs, else the main
     /// state). Core-initiated calls use it, so they nest inside native calls.
     pub(super) current: std::cell::Cell<Option<std::ptr::NonNull<ffi::lua_State>>>,

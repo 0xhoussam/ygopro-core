@@ -111,6 +111,8 @@ wire_struct! {
     CmdChain { code: u32, controller: u8, location: u8, sequence: u32, description: u64, mode: u8 }
     /// An activatable effect in `MSG_SELECT_CHAIN`.
     ChainChoice { code: u32, loc: Loc, description: u64, mode: u8 }
+    /// An option of `MSG_SELECT_FIRST`: `open` is 1 if it can be chosen.
+    FirstOption { description: u64, open: u8 }
     /// A card that can attack.
     Attackable { code: u32, controller: u8, location: u8, sequence: u8, direct: u8 }
     /// A tribute candidate.

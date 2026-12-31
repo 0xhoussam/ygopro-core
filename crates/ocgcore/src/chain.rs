@@ -2275,7 +2275,7 @@ impl Duel {
 
     /// Runs (first `step`) or resumes `function` of `effect` as a coroutine with `(effect, player, event_cards,
     /// event_player, event_value, reason_effect, reason, reason_player[, chk = 1], the pending proc params)`.
-    fn call_effect_function(
+    pub(crate) fn call_effect_function(
         &mut self,
         function: i32,
         effect: EffectId,
@@ -2332,6 +2332,10 @@ impl Duel {
             }
             lua.call_coroutine(function, &params, step, &mut |m| errors.push(m.to_owned()))
         });
+        if self.core.first.looking {
+            // stopped on purpose
+            errors.clear();
+        }
         for m in errors {
             self.host_mut().log(LogKind::Error, &m);
         }
@@ -3010,6 +3014,7 @@ impl Duel {
                     "special summon counters of the old oath rulings are not ported yet",
                 );
                 let count = clit.chain_count;
+                self.core.first.forget();
                 let option = std::mem::take(&mut self.core.md_option);
                 if option != 0 && self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
                     emit!(self, |w| {
@@ -3598,6 +3603,21 @@ impl Duel {
         class: u8,
         own: impl Fn(&EffectData) -> bool,
     ) -> Option<u8> {
+        let description = self.effects[e.0 as usize].description;
+        let ordinal = self
+            .descriptions_in_class(card, class, own)
+            .iter()
+            .position(|&d| d == description)?;
+        u8::try_from(ordinal).ok()
+    }
+
+    /// The descriptions, once each in registration order, of the effects of `card` in `class` that `own` keeps.
+    fn descriptions_in_class(
+        &self,
+        card: &Card,
+        class: u8,
+        own: impl Fn(&EffectData) -> bool,
+    ) -> Vec<u64> {
         let mut found: Vec<(u32, u64)> = [&card.effects.single, &card.effects.field]
             .into_iter()
             .flat_map(|x| x.0.iter())
@@ -3612,9 +3632,7 @@ impl Duel {
                 seen.push(description);
             }
         }
-        let description = self.effects[e.0 as usize].description;
-        let ordinal = seen.iter().position(|&d| d == description)?;
-        u8::try_from(ordinal).ok()
+        seen
     }
 
     /// Fork extension (md, duels with [`DUEL_MD_CHAIN_EFFECT`](c::DUEL_MD_CHAIN_EFFECT)):
@@ -3640,6 +3658,51 @@ impl Duel {
                 facts.write(w);
             }
         });
+        let closed = self.closed_effects(effects);
+        if !closed.is_empty() {
+            emit!(self, |w| {
+                w.u8(c::MSG_EFFECTS_CLOSED as u8).u32(closed.len() as u32);
+                for &(entry, ordinal, description) in &closed {
+                    w.u32(entry).u8(ordinal).u64(description);
+                }
+            });
+        }
+    }
+
+    /// The entries of `MSG_EFFECTS_CLOSED` for a prompt that offers `effects`.
+    fn closed_effects(&self, effects: &[Option<EffectId>]) -> Vec<(u32, u8, u64)> {
+        // (card, class) -> its first entry and the descriptions offered
+        let mut cards: Vec<(CardId, u8, u32, Vec<u64>)> = Vec::new();
+        for (i, e) in effects.iter().enumerate() {
+            let Some((e, handler)) = e.and_then(|e| Some((e, self.effect_get_handler(e)?))) else {
+                continue;
+            };
+            if u64::from(self.effects[e.0 as usize].kind) & TRIGGERS != 0 {
+                continue;
+            }
+            let class = self.effect_class(e, handler, self.cards[handler.0 as usize].location.into());
+            let description = self.effects[e.0 as usize].description;
+            match cards.iter_mut().find(|x| (x.0, x.1) == (handler, class)) {
+                Some(x) => x.3.push(description),
+                None => cards.push((handler, class, i as u32, vec![description])),
+            }
+        }
+        let mut closed = Vec::new();
+        for (handler, class, entry, offered) in cards {
+            let card = &self.cards[handler.0 as usize];
+            let own = |d: &EffectData| d.flag[0] & INITIAL != 0;
+            let all = self.descriptions_in_class(card, class, own);
+            // (a trigger is not picked from the card)
+            let picked = self.descriptions_in_class(card, class, |d| {
+                own(d) && u64::from(d.kind) & TRIGGERS == 0
+            });
+            for (ordinal, &description) in all.iter().enumerate() {
+                if picked.contains(&description) && !offered.contains(&description) {
+                    closed.push((entry, ordinal as u8, description));
+                }
+            }
+        }
+        closed
     }
 
     /// What the duel knows about why `e` of `handler` is being activated now. Read-only.

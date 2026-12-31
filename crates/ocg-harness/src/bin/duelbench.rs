@@ -212,6 +212,13 @@ fn typed_answer(
             }
         }
         S::YesNo => R::Bool(r.below(2) == 1),
+        S::First { open } => {
+            let open: Vec<usize> = (0..open.len()).filter(|&i| open[i]).collect();
+            match open.get(below(r, open.len() + 1)) {
+                Some(&i) => R::Index(i),
+                None => R::AskLater,
+            }
+        }
         S::Choice { n } => {
             if *n == 0 {
                 return None;

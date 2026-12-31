@@ -54,7 +54,9 @@ mod battle;
 mod cards;
 mod control;
 mod destroy;
+mod first_choice;
 mod hand_place;
+use first_choice::FirstAnswer;
 mod last_chance;
 pub(crate) mod restrict;
 pub(crate) use cards::{sum_selection_ok, ReturnCards, SendToParam};
@@ -1480,6 +1482,8 @@ pub(crate) struct Core {
     /// Fork extension (md): the option chosen while activating the latest link, from 1 (0: none),
     /// for `MSG_CHAIN_OPTION`.
     pub(crate) md_option: u8,
+    /// Fork extension (md A40): the choice an activation opens with, asked before it.
+    pub(crate) first: first_choice::FirstChoice,
     /// Trigger collection: pending trigger and quick effects by priority.
     pub(crate) triggers: TriggerState,
     /// Per-turn and per-duel counters (effect use counts, activity, custom counters, copy resets).
@@ -1877,7 +1881,13 @@ impl Duel {
                 description,
                 card,
                 effect,
-            } => self.select_effect_yes_no(*player, *description, *card, *effect, PromptState::at(step)),
+            } => self.select_effect_yes_no(
+                *player,
+                *description,
+                *card,
+                *effect,
+                PromptState::at(step),
+            ),
             Unit::SelectOption { player } => self.select_option(*player, PromptState::at(step)),
             Unit::SortCard { player, is_chain } => {
                 self.sort_card(*player, *is_chain, PromptState::at(step))
@@ -4521,6 +4531,12 @@ impl Duel {
     /// Upstream: `field::process(Processors::SelectIdleCmd&)` step 0.
     fn select_idle_cmd(&mut self, player: Player, state: PromptState) -> Flow {
         if state == PromptState::Answer {
+            match self.first_answered() {
+                Some(FirstAnswer::Back) => return self.select_idle_cmd(player, PromptState::Ask),
+                Some(FirstAnswer::Go) => return Flow::Done,
+                Some(FirstAnswer::Retry) => return Flow::Next,
+                None => {}
+            }
             let r = self.returns_i32();
             let (t, sel) = ((r & 0xffff) as u32, (r >> 16) as u32 as usize);
             let hand = self.field.players[usize::from(player.id())].hand.len();
@@ -4539,6 +4555,9 @@ impl Duel {
                 emit!(self, |w| {
                     w.u8(c::MSG_RETRY as u8);
                 });
+                return Flow::Next;
+            }
+            if t == 5 && self.ask_first(player, sel) {
                 return Flow::Next;
             }
             return Flow::Done;

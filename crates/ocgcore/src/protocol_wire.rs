@@ -182,6 +182,7 @@ impl Response {
                 o.push(25);
                 o.push(*h as u8)
             }
+            Self::AskLater => o.push(26),
         }
         o
     }
@@ -238,6 +239,7 @@ impl Response {
                 3 => RpsHand::Paper,
                 v => return Err(WireError::Unknown(v)),
             }),
+            26 => Self::AskLater,
             v => return Err(WireError::Unknown(v)),
         };
         r.done()?;
@@ -324,6 +326,7 @@ mod tests {
             Response::Bool(false),
             Response::Cards(vec![0, 2, 5]),
             Response::Cancel,
+            Response::AskLater,
             Response::Pick(1),
             Response::Finish,
             Response::Zones(vec![

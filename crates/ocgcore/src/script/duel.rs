@@ -3710,8 +3710,30 @@ fn select_option(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         options.push(u64::from_lua(cx, -1)?);
         Ok(())
     })?;
+    if duel(cx)?.note_first_choice(player, &options) {
+        return Err(ScriptError::new(
+            "the first choice is all a read-only run is for",
+        ));
+    }
+    if duel(cx)?.take_first_answer(player, &options) {
+        return select_option_done(cx);
+    }
     duel(cx)?.start_select_option(player, options);
     Ok(Flow::YieldThen(select_option_done))
+}
+
+/// Fork extension (md A40): `Duel.MdOptions(option, ..)`, every option of the `Duel.SelectOption` that follows, with
+/// `1<<62` added to those that cannot be chosen now (they are not among its arguments).
+fn md_options(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    const CLOSED: u64 = 1 << 62;
+    let mut all: Vec<(u64, bool)> = Vec::new();
+    cx.for_each_table_or_stack(1, |cx| {
+        let v = u64::from_lua(cx, -1)?;
+        all.push((v & !CLOSED, v & CLOSED == 0));
+        Ok(())
+    })?;
+    duel(cx)?.md_options(all);
+    Ok(Flow::Return)
 }
 
 fn select_option_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
@@ -4453,6 +4475,7 @@ pub fn register(state: &mut State) {
             ("GetUsableMZoneCount", get_usable_mzone_count),
             ("SelectOption", select_option),
             ("MdNoteOption", md_note_option),
+            ("MdOptions", md_options),
             ("DiscardHand", discard_hand),
             ("Recover", recover),
             ("IsAbleToEnterBP", is_able_to_enter_bp),

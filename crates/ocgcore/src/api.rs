@@ -8082,6 +8082,9 @@ impl Duel {
 
     /// Appends one framed message. Upstream: `duel::new_message` (the fork reports stat changes first and numbers the message).
     pub(crate) fn send_msg(&mut self, payload: &[u8]) {
+        if self.core.first.looking {
+            return;
+        }
         self.report_stat_changes();
         crate::wire::push_frame(&mut self.out, payload);
         self.msg_serial += 1;

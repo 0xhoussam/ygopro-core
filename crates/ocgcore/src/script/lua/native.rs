@@ -601,8 +601,58 @@ pub(super) unsafe extern "C-unwind" fn trampoline(l: *mut ffi::lua_State) -> c_i
     let f: NativeFn = unsafe {
         std::mem::transmute::<*mut c_void, NativeFn>(ffi::lua_touserdata(l, ffi::upvalueindex(1)))
     };
+    // SAFETY: the extra space of every thread holds the state's data (see `Cx::data`).
+    let data = unsafe { &**ffi::extraspace(l).cast::<*const super::objects::StateData>() };
+    let f = if data.read_only.get() && !data.readers.borrow().contains(&(f as usize)) {
+        refuse
+    } else {
+        f
+    };
     // SAFETY: Lua calls this as a C function.
     unsafe { run(l, f) }
+}
+
+/// Stands in for a native function that a read-only run may not call.
+fn refuse(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.data().refused.set(true);
+    Err(ScriptError::new("not in a read-only run"))
+}
+
+/// Fork (md A40): whether the native `table.name` changes nothing but what a read-only run puts back
+/// (`Duel::first_choice`): the chain links and the effects' labels, categories and properties.
+fn reads_only(table: &str, name: &str) -> bool {
+    if ["GetControl", "GetRandomNumber"].contains(&name) {
+        return false;
+    }
+    let named = |prefixes: &[&str]| prefixes.iter().any(|p| name.starts_with(p));
+    named(&["Is", "Get", "Check", "Has", "CanPlayer", "__"])
+        || match table {
+            "Duel" => [
+                "Hint",
+                "MdOptions",
+                "SelectOption",
+                "SetTargetPlayer",
+                "SetTargetParam",
+                "SetOperationInfo",
+                "SetPossibleOperationInfo",
+            ]
+            .contains(&name),
+            "Effect" => ["SetLabel", "SetCategory", "SetProperty"].contains(&name),
+            "Group" => [
+                "Clone",
+                "CreateGroup",
+                "Equal",
+                "Filter",
+                "FilterCount",
+                "FromCards",
+                "Includes",
+                "SearchCard",
+                "Split",
+                "TakeatPos",
+            ]
+            .contains(&name),
+            _ => false,
+        }
 }
 /// A coroutine anchored in the registry so the GC keeps it alive.
 pub struct Coroutine {
@@ -641,6 +691,17 @@ impl State {
     /// Panics if a name contains a NUL byte.
     pub fn register_library(&mut self, table: &str, functions: &[(&str, NativeFn)]) {
         let ctable = CString::new(table).expect("no NUL in table name");
+        {
+            // SAFETY: as in `trampoline`.
+            let data =
+                unsafe { &**ffi::extraspace(self.l).cast::<*const super::objects::StateData>() };
+            let mut readers = data.readers.borrow_mut();
+            for (name, f) in functions {
+                if reads_only(table, name) {
+                    readers.insert(*f as usize);
+                }
+            }
+        }
         // SAFETY: valid state; the table is on top of the stack while it is filled and popped
         // afterwards; each closure's one upvalue is the function pointer.
         unsafe {

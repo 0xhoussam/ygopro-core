@@ -795,7 +795,12 @@ fn a_player_effect_lets_monsters_attack_from_defense() {
 /// The `QUERY_MD_LINKS` answer of `c0`'s or `c1`'s zone: closed zones, sealed, source sequences.
 fn links(d: &mut Duel, location: u8, sequence: u32) -> (u32, u8, Vec<(u8, u32)>) {
     let q = d
-        .query_card(0, u32::from(location), sequence, crate::card::QUERY_MD_LINKS)
+        .query_card(
+            0,
+            u32::from(location),
+            sequence,
+            crate::card::QUERY_MD_LINKS,
+        )
         .expect("a card");
     let u32_at = |i: usize| u32::from_le_bytes(q[i..i + 4].try_into().unwrap());
     let at = (0..q.len() - 4)
@@ -830,8 +835,14 @@ fn the_md_links_name_field_stat_sources_and_closed_zones() {
         ),
     );
     // c0's field effect reaches itself and c1; c1's own single boost is not a source
-    assert_eq!(links(&mut d, field::MZONE, 0), (0x100, 0, vec![(field::MZONE, 0)]));
-    assert_eq!(links(&mut d, field::MZONE, 3), (0, 0, vec![(field::MZONE, 0)]));
+    assert_eq!(
+        links(&mut d, field::MZONE, 0),
+        (0x100, 0, vec![(field::MZONE, 0)])
+    );
+    assert_eq!(
+        links(&mut d, field::MZONE, 3),
+        (0, 0, vec![(field::MZONE, 0)])
+    );
 }
 
 /// The sealed bits of a set card in `c0`'s Spell & Trap Zone under the locks `script` puts up, the card's own
@@ -866,7 +877,12 @@ fn sealed(kind: u64, script: &str) -> u8 {
 )]
 fn a_lock_on_every_set_card_is_told_to_both_players() {
     use crate::card::{MD_SEALED as OWN, MD_SEALED_PUBLIC as PUBLIC};
-    let kinds = [c::TYPE_SPELL, c::TYPE_TRAP, c::TYPE_TRAP | c::TYPE_COUNTER, c::TYPE_SPELL | c::TYPE_QUICKPLAY];
+    let kinds = [
+        c::TYPE_SPELL,
+        c::TYPE_TRAP,
+        c::TYPE_TRAP | c::TYPE_COUNTER,
+        c::TYPE_SPELL | c::TYPE_QUICKPLAY,
+    ];
     // From a monster: a `CANNOT_TRIGGER` on face-down cards, and a `CANNOT_ACTIVATE` judging the activation.
     let trigger = format!(
         "local b = Effect.CreateEffect(c1); b:SetType({FIELD}); b:SetCode({}); b:SetProperty({})
@@ -891,7 +907,10 @@ fn a_lock_on_every_set_card_is_told_to_both_players() {
         "function(e, re) return re:IsHasType({}) and re:GetHandler():IsFacedown() end",
         c::EFFECT_TYPE_ACTIVATE
     ));
-    let traps = bar(&format!("function(e, re) return re:GetHandler():IsType({}) end", c::TYPE_TRAP));
+    let traps = bar(&format!(
+        "function(e, re) return re:GetHandler():IsType({}) end",
+        c::TYPE_TRAP
+    ));
     let by_name = bar("function(e, re) return re:GetHandler():IsCode(1) end");
     for kind in kinds {
         assert_eq!(sealed(kind, ""), 0);
@@ -924,4 +943,129 @@ fn a_lock_on_every_set_card_is_told_to_both_players() {
         c::EFFECT_DISABLE
     );
     assert_eq!(sealed(c::TYPE_TRAP, &negated), 0);
+}
+
+/// The prompts and link announcements of one Main Phase in which player 1 has an Ignition Effect with the target
+/// function body `target`; `answers` answers them in turn.
+fn first_choice_log(target: &str, answers: &[i32]) -> (Vec<u64>, Duel) {
+    let mut d = Duel::builder(Data)
+        .seed([1, 2, 3, 4])
+        .flags(c::DUEL_MD_CHAIN_EFFECT)
+        .card(NewCard {
+            team: Player::One,
+            duelist: 0,
+            controller: Player::One,
+            code: 1,
+            location: Location::MZONE,
+            sequence: 0,
+            position: Position::FACEUP_ATTACK,
+        })
+        .card(NewCard {
+            team: Player::One,
+            duelist: 0,
+            controller: Player::One,
+            code: 3,
+            location: Location::DECK,
+            sequence: 0,
+            position: Position::FACEDOWN_DEFENSE,
+        })
+        .build()
+        .unwrap();
+    let h = d.cards[0].lua.clone();
+    d.lua_mut().set_global_object("c0", &h);
+    let src = format!(
+        "chosen, label, depth = -1, -1, -1
+         local e = Effect.CreateEffect(c0)
+         e:SetType({ignition}); e:SetRange({mzone}); e:SetCountLimit(1); e:SetLabel(7)
+         e:SetTarget(function(e,tp,eg,ep,ev,re,r,rp,chk)
+             if chk==0 then label = e:GetLabel() return true end
+             {target}
+             depth = Duel.GetCurrentChain()
+         end)
+         c0:RegisterEffect(e)",
+        ignition = c::EFFECT_TYPE_IGNITION,
+        mzone = c::LOCATION_MZONE,
+    );
+    assert!(d.load_script("=t", src.as_bytes()), "{:?}", d.error());
+    d.start();
+    let (mut log, mut answers) = (Vec::new(), answers.iter());
+    for _ in 0..300 {
+        let status = d.process();
+        let mut asked = 0;
+        for f in crate::wire::frames(&d.take_messages()).unwrap() {
+            let kind = u64::from(f[0]);
+            asked = kind;
+            if [
+                c::MSG_RETRY,
+                c::MSG_SELECT_IDLECMD,
+                c::MSG_SELECT_OPTION,
+                c::MSG_SELECT_FIRST,
+                c::MSG_CHAINING,
+                c::MSG_HINT,
+            ]
+            .contains(&kind)
+                && !(kind == c::MSG_HINT && f[1] != 101)
+            {
+                log.push(kind);
+            }
+            if kind == c::MSG_SELECT_FIRST {
+                // player, code, location, then the three options and which are open
+                assert_eq!(
+                    (f[1], f[2], f[7], f[16]),
+                    (0, 1, c::LOCATION_MZONE as u8, 3)
+                );
+                let options: Vec<(u8, u8)> = f[17..].chunks(9).map(|o| (o[0], o[8])).collect();
+                assert_eq!(options, [(10, 1), (20, 0), (30, 1)]);
+            }
+        }
+        match status {
+            crate::Status::Continue => {}
+            // nobody has a response
+            crate::Status::Awaiting if asked == c::MSG_SELECT_CHAIN => {
+                d.respond(&(-1i32).to_le_bytes());
+            }
+            crate::Status::Awaiting => match answers.next() {
+                Some(a) => d.respond(&a.to_le_bytes()),
+                None => break,
+            },
+            _ => break,
+        }
+    }
+    assert_eq!(d.error(), None);
+    (log, d)
+}
+
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn the_choice_an_activation_opens_with_is_asked_first() {
+    use c::{
+        MSG_CHAINING as CHAINING, MSG_HINT as HINT, MSG_RETRY as RETRY, MSG_SELECT_FIRST as FIRST,
+        MSG_SELECT_IDLECMD as IDLE, MSG_SELECT_OPTION as OPTION,
+    };
+    const ACTIVATE: i32 = 5;
+    let get = |d: &mut Duel, name| d.script_global_integer(name).unwrap();
+    let choice = "Duel.Hint(101,tp,5) e:SetLabel(9) Duel.SetTargetParam(4)
+                  Duel.MdOptions(10,20|1<<62,30) chosen = Duel.SelectOption(tp,10,30)";
+
+    // Back: the same prompt, the effect still unused and nothing written; then a closed option, then an open one.
+    let (log, mut d) = first_choice_log(choice, &[ACTIVATE, c::ASK_BACK, ACTIVATE, 1, 2]);
+    assert_eq!(log[..6], [IDLE, FIRST, IDLE, FIRST, RETRY, CHAINING]);
+    assert_eq!(log[6..], [HINT, IDLE]);
+    assert_eq!((get(&mut d, "chosen"), get(&mut d, "depth")), (1, 1));
+    let (_, mut d) = first_choice_log(choice, &[ACTIVATE, c::ASK_BACK]);
+    assert_eq!((get(&mut d, "chosen"), get(&mut d, "label")), (-1, 7));
+
+    // Later: the activation asks itself.
+    let (log, mut d) = first_choice_log(choice, &[ACTIVATE, c::ASK_LATER, 0]);
+    assert_eq!(log, [IDLE, FIRST, CHAINING, HINT, OPTION, IDLE]);
+    assert_eq!(get(&mut d, "chosen"), 0);
+
+    // Something is done before the choice: it is not asked first, and not done twice.
+    let paid = format!("Duel.PayLPCost(tp,100) {choice}");
+    let (log, d) = first_choice_log(&paid, &[ACTIVATE, 0]);
+    assert_eq!(log, [IDLE, CHAINING, HINT, OPTION, IDLE]);
+    assert_eq!(d.field.players[0].lp, 7900);
 }

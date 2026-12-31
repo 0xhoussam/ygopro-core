@@ -5,6 +5,7 @@
 //! Step (`DUEL_SINGLE_CHAIN_IN_DAMAGE_SUBSTEP`, the `skip_new` flag of the damage substep
 //! windows) are ported.
 
+use super::first_choice::FirstAnswer;
 use super::{
     timing, AdjustStep, BattleStep, DamageStepStep, Flow, ForcedBattleStep, Frame, PromptState,
     Stage, UniqueDestroyStep, Unit,
@@ -3564,6 +3565,12 @@ impl Duel {
     /// Upstream: `field::process(Processors::SelectBattleCmd&)`, effect-free.
     pub(super) fn select_battle_cmd(&mut self, player: Player, state: PromptState) -> Flow {
         if state == PromptState::Answer {
+            match self.first_answered() {
+                Some(FirstAnswer::Back) => return self.select_battle_cmd(player, PromptState::Ask),
+                Some(FirstAnswer::Go) => return Flow::Done,
+                Some(FirstAnswer::Retry) => return Flow::Next,
+                None => {}
+            }
             let choice = self.returns_i32();
             let (t, sel) = ((choice & 0xffff) as u32, ((choice as u32) >> 16) as usize);
             let invalid = t > 3
@@ -3575,6 +3582,9 @@ impl Duel {
                 emit!(self, |w| {
                     w.u8(c::MSG_RETRY as u8);
                 });
+                return Flow::Next;
+            }
+            if t == 0 && self.ask_first(player, sel) {
                 return Flow::Next;
             }
             return Flow::Done;

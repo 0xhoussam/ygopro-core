@@ -8,6 +8,7 @@
 //! effects, optional triggers that need `SelectEffectYesNo`) fail loudly where upstream would
 //! look at them, instead of silently skipping them.
 
+use super::first_choice::FirstAnswer;
 use super::{timing, Flow, Frame, PointStep, PromptState, QuickStep, Unit};
 use crate::api::Duel;
 use crate::chain::{eflag, Chain, TEvent, CHAIN_HAND_TRIGGER, PLAYER_NONE};
@@ -1078,6 +1079,14 @@ impl Duel {
             });
             Flow::Next
         } else {
+            match self.first_answered() {
+                Some(FirstAnswer::Back) => {
+                    return self.select_chain(player, spe_count, forced, PromptState::Ask)
+                }
+                Some(FirstAnswer::Go) => return Flow::Done,
+                Some(FirstAnswer::Retry) => return Flow::Next,
+                None => {}
+            }
             let ret = self.returns_i32();
             if !forced && ret == -1 {
                 return Flow::Done;
@@ -1086,6 +1095,10 @@ impl Duel {
                 emit!(self, |w| {
                     w.u8(c::MSG_RETRY as u8);
                 });
+                return Flow::Next;
+            }
+            // a trigger that must activate has no way back
+            if !forced && self.ask_first(player, ret as usize) {
                 return Flow::Next;
             }
             Flow::Done

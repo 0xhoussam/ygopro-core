@@ -369,6 +369,21 @@ pub const MSG_POSITION_PLACES: u64 = 210;
 /// Phase). Not sent for a phase passed over by the end of the turn, nor for a Battle Phase cut short.
 /// Upstream: none.
 pub const MSG_PHASE_SKIPPED: u64 = 211;
+/// Fork extension (md A40, duels with [`DUEL_MD_CHAIN_EFFECT`]): the effect just picked from `MSG_SELECT_IDLECMD`,
+/// `MSG_SELECT_BATTLECMD` or `MSG_SELECT_CHAIN` opens with a choice (`Duel.SelectOption`), asked before it is
+/// activated. `u8` player, `u32` code, the card's location as `get_info_location` writes it, `u8` count, then per
+/// option its `u64` description and `u8` 1 if it can be chosen. Answered with an `i32`: the option from 0;
+/// [`ASK_BACK`]: do not activate, the prompt before is asked again; [`ASK_LATER`]: activate, and ask then.
+/// Upstream: none.
+pub const MSG_SELECT_FIRST: u64 = 212;
+/// Fork extension (md A40, duels with [`DUEL_MD_CHAIN_EFFECT`]): sent right after a `MSG_EFFECT_PROMPT` when a card of
+/// its entries has effects of the same class the prompt does not offer. `u32` count, then per such effect: `u32` the
+/// first entry of that card and class, `u8` ordinal (as [`MSG_CHAIN_EFFECT`]), `u64` description. Upstream: none.
+pub const MSG_EFFECTS_CLOSED: u64 = 213;
+/// An answer to [`MSG_SELECT_FIRST`].
+pub const ASK_BACK: i32 = -1;
+/// An answer to [`MSG_SELECT_FIRST`].
+pub const ASK_LATER: i32 = -2;
 /// Fork extension (md): a filtered search over a hand, Deck or Extra Deck, made by the resolving
 /// link's own effect, found fewer than [`SEARCH_SHORT_BELOW`] cards. Payload: `u8` chain link,
 /// `u8` searching player (the script's `player` argument), `u16` location mask of that player,

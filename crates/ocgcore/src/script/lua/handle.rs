@@ -360,6 +360,18 @@ pub enum CoroutineStep {
 }
 
 impl LuaRef {
+    /// Fork (md A40): allows only native functions that change nothing, or all of them again.
+    /// Returns whether a call was refused since the last change.
+    pub fn set_read_only(&self, on: bool) -> bool {
+        self.data().read_only.set(on);
+        self.data().refused.replace(false)
+    }
+
+    /// Whether `function` yielded and waits to be resumed.
+    pub fn is_suspended(&self, function: i32) -> bool {
+        self.data().coroutines.borrow().contains_key(&function)
+    }
+
     /// Drops the suspended coroutine of `function` without resuming it.
     pub fn abort_coroutine(&self, function: i32) {
         let data = self.data();

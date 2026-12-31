@@ -263,6 +263,9 @@ pub struct LastChance {
     pub attack_lock: bool,
     /// Per option of the prompt, in its order: the effect cannot be activated in any phase asked about.
     pub expires: Vec<bool>,
+    /// The codes of the cards whose continuous effect would apply when one of those monsters declares an attack. What
+    /// such an effect does is in its operation, which is not run: the host knows which cards forbid responses this way.
+    pub announce: Vec<u32>,
 }
 
 /// The place mask of a hand card's idle command (fork extension, md A17: [`Duel::query_hand_place`]).

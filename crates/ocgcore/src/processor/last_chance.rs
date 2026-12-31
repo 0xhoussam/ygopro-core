@@ -10,8 +10,8 @@ use crate::api::{Duel, LastChance};
 use crate::card::CardId;
 use crate::effects::CArg;
 use crate::ids::EffectId;
-use crate::types::Player;
 use crate::types::constants as c;
+use crate::types::Player;
 
 impl Duel {
     /// See [`Duel::query_last_chance`].
@@ -50,7 +50,7 @@ impl Duel {
         let battle = self.activation_locks(player.id());
         let battle_lock = self.locks_more(player.id(), &options, &now, &battle, phase);
 
-        let mut attack_lock = false;
+        let (mut attack_lock, mut announce) = (false, Vec::new());
         if self.infos.turn_player != player {
             let monsters: Vec<CardId> = self.field.players[usize::from(1 - player.id())]
                 .mzone
@@ -61,7 +61,7 @@ impl Duel {
                     u64::from(self.cards[m.0 as usize].position) & c::POS_FACEUP_ATTACK != 0
                 })
                 .collect();
-            for m in monsters {
+            for &m in &monsters {
                 self.infos.phase = c::PHASE_BATTLE_STEP as u32;
                 self.core.battle.attacker = None;
                 let shielded = self.immunities(m);
@@ -73,6 +73,10 @@ impl Duel {
                     break;
                 }
             }
+            for m in monsters {
+                self.core.battle.attacker = Some(m);
+                self.announce_effects(m, 1 - player.id(), &mut announce);
+            }
         }
         self.infos.phase = phase;
         self.core.battle.attacker = attacker;
@@ -80,7 +84,47 @@ impl Duel {
             battle_lock,
             attack_lock,
             expires,
+            announce,
         })
+    }
+
+    /// Adds the codes of the cards with a continuous effect that would apply when `m` of `controller` declares an
+    /// attack, as [`Self::activation_locks`] with the attacker set.
+    fn announce_effects(&mut self, m: CardId, controller: u8, codes: &mut Vec<u32>) {
+        let code = c::EVENT_ATTACK_ANNOUNCE as u32;
+        let mut effects = self.field.effects.continuous.range(code);
+        effects.extend(self.cards[m.0 as usize].effects.single.range(code));
+        effects.retain(|&e| {
+            let d = &self.effects[e.0 as usize];
+            // an Equip Card's effect is about its own monster
+            let equipped = d
+                .handler
+                .and_then(|h| self.cards[h.0 as usize].equiping_target);
+            u64::from(d.kind) & c::EFFECT_TYPE_CONTINUOUS != 0 && equipped.is_none_or(|t| t == m)
+        });
+        if effects.is_empty() {
+            return;
+        }
+        let evt = crate::chain::TEvent {
+            trigger_card: None,
+            event_cards: Some(self.new_event_group(vec![m])),
+            event_code: code,
+            event_player: controller,
+            reason_player: controller,
+            ..self.core.triggers.nil_event.clone()
+        };
+        for e in effects {
+            let by = self.effect_handler_player(e);
+            let Some(owner) = self.effects[e.0 as usize].owner else {
+                continue;
+            };
+            if by == controller && self.effect_is_activateable(e, by, &evt, [false; 5]) {
+                let code = self.cards[owner.0 as usize].data.code;
+                if !codes.contains(&code) {
+                    codes.push(code);
+                }
+            }
+        }
     }
 
     /// The `EFFECT_CANNOT_ACTIVATE` effects on `player` whose conditions hold as the duel stands.
@@ -188,6 +232,9 @@ mod tests {
             ("EFFECT_CANNOT_ACTIVATE", c::EFFECT_CANNOT_ACTIVATE),
             ("EFFECT_FLAG_PLAYER_TARGET", 0x800),
             ("LOCATION_MZONE", c::LOCATION_MZONE),
+            ("EFFECT_TYPE_SINGLE", c::EFFECT_TYPE_SINGLE),
+            ("EFFECT_TYPE_CONTINUOUS", c::EFFECT_TYPE_CONTINUOUS),
+            ("EVENT_ATTACK_ANNOUNCE", c::EVENT_ATTACK_ANNOUNCE),
         ]
         .iter()
         .map(|(n, v)| format!("{n} = {v}\n"))
@@ -255,6 +302,18 @@ mod tests {
               theirs:RegisterEffect(e)"
         ));
         assert_eq!(ask(&mut d, battle), (false, true, vec![true, false, false]));
+        // "When this card declares an attack": only the card is named.
+        assert_eq!(d.query_last_chance(0, 8).unwrap().announce, []);
+        assert!(d.load_script(
+            "=announce",
+            b"local e = Effect.CreateEffect(theirs)
+              e:SetType(EFFECT_TYPE_SINGLE + EFFECT_TYPE_CONTINUOUS) e:SetCode(EVENT_ATTACK_ANNOUNCE)
+              e:SetCondition(function(e, tp, eg) return eg:GetFirst() == e:GetHandler() and
+                  Duel.GetAttacker() == e:GetHandler() end)
+              e:SetOperation(function() error('the operation is not run') end)
+              theirs:RegisterEffect(e)"
+        ));
+        assert_eq!(d.query_last_chance(0, 8).unwrap().announce, [1]);
         d.infos.turn_player = Player::One;
         assert!(!ask(&mut d, battle).1, "the asked player's own turn");
         // "Your opponent cannot activate cards or effects during the Battle Phase", in the lock's value

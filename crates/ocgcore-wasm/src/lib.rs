@@ -742,7 +742,8 @@ pub unsafe extern "C" fn OCG_DuelQueryHandPlace(
 
 /// `OCG_DuelQueryLastChance` (fork extension, md A33, `Duel::query_last_chance`): what passing the `MSG_SELECT_CHAIN`
 /// that `team` answers gives up, for the later `phases` (a `PHASE_*` mask). Writes up to `n` words to `out`: the locks
-/// (bit 0 the Battle Phase, bit 1 an attack), then one word per option (1: it cannot be activated in any of the phases).
+/// (bit 0 the Battle Phase, bit 1 an attack), the number of options, one word per option (1: it cannot be activated in any
+/// of the phases), then the codes of the cards with an effect at the attack declaration.
 /// Returns the number of words there are, or 0 (nothing written) when there is no answer.
 #[no_mangle]
 pub unsafe extern "C" fn OCG_DuelQueryLastChance(
@@ -762,8 +763,12 @@ pub unsafe extern "C" fn OCG_DuelQueryLastChance(
     else {
         return 0;
     };
-    let mut words = vec![u32::from(q.battle_lock) | u32::from(q.attack_lock) << 1];
+    let mut words = vec![
+        u32::from(q.battle_lock) | u32::from(q.attack_lock) << 1,
+        q.expires.len() as u32,
+    ];
     words.extend(q.expires.iter().map(|&x| u32::from(x)));
+    words.extend(&q.announce);
     if !out.is_null() {
         // SAFETY: `out` points to `n` `u32`s (the caller's contract).
         unsafe {

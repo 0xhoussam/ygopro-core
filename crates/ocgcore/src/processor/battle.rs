@@ -1508,6 +1508,26 @@ impl Duel {
         Flow::Restart
     }
 
+    /// The opponent's window before the Battle Step ends.
+    fn battle_step_move_window(&mut self) {
+        let tp = self.infos.turn_player;
+        emit!(self, |w| {
+            w.u8(c::MSG_HINT as u8)
+                .u8(c::HINT_EVENT as u8)
+                .u8(tp.opponent().id())
+                .u64(29);
+        });
+        self.core.chains.select_chains.clear();
+        self.core.hint_timing[usize::from(tp.id())] = timing::BATTLE_STEP_END;
+        self.proc.emplace(Unit::QuickEffect {
+            skip_freechain: false,
+            priority_player: tp.opponent(),
+            is_opponent: false,
+        });
+        self.core.triggers.priorities[usize::from(tp.id())] = true;
+        self.core.triggers.priorities[usize::from(tp.opponent().id())] = false;
+    }
+
     /// Upstream: `field::process(Processors::BattleCommand&)`.
     pub(super) fn battle_command(
         &mut self,
@@ -1528,6 +1548,7 @@ impl Duel {
         let single_chain = self.field.is_flag(c::DUEL_SINGLE_CHAIN_IN_DAMAGE_SUBSTEP);
         match state {
             BattleStep::Begin => {
+                let chained_move = self.core.battle.chained_move.take();
                 if !self.core.battle.chain_attack {
                     self.core.battle.chain_attacker_id = 0;
                     self.core.battle.chain_attack_target = None;
@@ -1669,6 +1690,18 @@ impl Duel {
                 }
                 self.core.battle.attack_cancelable = true;
                 self.core.battle.attack_cost_paid = 0;
+                if let Some(to) = chained_move.filter(|&to| match to {
+                    2 => self.core.battle.to_m2,
+                    _ => self.core.battle.to_ep,
+                }) {
+                    *phase_to_change_to = to;
+                    self.core.chains.select_chains.clear();
+                    self.proc.emplace(Unit::SelectYesNo {
+                        player: tp,
+                        description: c::DESC_MD_STAY_BATTLE,
+                    });
+                    return Flow::goto(BattleStep::StayAnswer);
+                }
                 self.proc.emplace(Unit::SelectBattleCmd { player: tp });
                 Flow::Next
             }
@@ -1678,21 +1711,7 @@ impl Duel {
                 if *forced_attack_done || (ctype != 0 && ctype != 1) {
                     // the end of the Battle Phase; `phase_to_change_to` is ignored after a forced attack
                     *phase_to_change_to = ctype as u32;
-                    emit!(self, |w| {
-                        w.u8(c::MSG_HINT as u8)
-                            .u8(c::HINT_EVENT as u8)
-                            .u8(tp.opponent().id())
-                            .u64(29);
-                    });
-                    self.core.chains.select_chains.clear();
-                    self.core.hint_timing[ti] = timing::BATTLE_STEP_END;
-                    self.proc.emplace(Unit::QuickEffect {
-                        skip_freechain: false,
-                        priority_player: tp.opponent(),
-                        is_opponent: false,
-                    });
-                    self.core.triggers.priorities[ti] = true;
-                    self.core.triggers.priorities[usize::from(tp.opponent().id())] = false;
+                    self.battle_step_move_window();
                     return Flow::goto(BattleStep::ClearChain);
                 }
                 if ctype == 1 {
@@ -1783,21 +1802,7 @@ impl Duel {
                     return Flow::Next;
                 }
                 *phase_to_change_to = ctype as u32;
-                emit!(self, |w| {
-                    w.u8(c::MSG_HINT as u8)
-                        .u8(c::HINT_EVENT as u8)
-                        .u8(tp.opponent().id())
-                        .u64(29);
-                });
-                self.core.chains.select_chains.clear();
-                self.core.hint_timing[ti] = timing::BATTLE_STEP_END;
-                self.proc.emplace(Unit::QuickEffect {
-                    skip_freechain: false,
-                    priority_player: tp.opponent(),
-                    is_opponent: false,
-                });
-                self.core.triggers.priorities[ti] = true;
-                self.core.triggers.priorities[usize::from(tp.opponent().id())] = false;
+                self.battle_step_move_window();
                 Flow::goto(BattleStep::ClearChain)
             }
             BattleStep::Chain => {
@@ -2978,15 +2983,34 @@ impl Duel {
                         skip_freechain: false,
                         skip_new: false,
                     });
-                    return if forced_attack {
-                        Flow::Next
-                    } else {
-                        Flow::Restart
-                    };
+                    if forced_attack {
+                        return Flow::Next;
+                    }
+                    if !self.field.is_flag(c::DUEL_MD_PHASE_STAY) {
+                        return Flow::Restart;
+                    }
+                    self.core.battle.chained_move = Some(*phase_to_change_to);
+                    return Flow::goto(BattleStep::MoveWindow);
+                }
+                if self.core.battle.chained_move.is_some() {
+                    return Flow::Restart; // which asks, when the move is still open
                 }
                 self.reset_phase(c::PHASE_BATTLE_STEP as u32);
                 self.adjust_all();
                 Flow::Next
+            }
+            BattleStep::MoveWindow => {
+                // the original asks the opponent again after the chain
+                self.battle_step_move_window();
+                Flow::goto(BattleStep::ClearChain)
+            }
+            BattleStep::StayAnswer => {
+                if self.returns_i32() != 0 {
+                    return Flow::Restart;
+                }
+                self.reset_phase(c::PHASE_BATTLE_STEP as u32);
+                self.adjust_all();
+                Flow::goto(BattleStep::EndStep)
             }
             BattleStep::EndStep => {
                 // normal end of the Battle Step: `EFFECT_BP_TWICE` allows a second Battle Phase (optional only when every effect's value is 1)

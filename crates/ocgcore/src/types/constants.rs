@@ -493,6 +493,12 @@ pub const DUEL_EXTRA_DECK_RITUAL: u64 = 0x800000000;
 pub const DUEL_NORMAL_SUMMON_FACEUP_DEF: u64 = 0x1000000000;
 /// Fork extension (md): send [`MSG_CHAIN_EFFECT`] after each `MSG_CHAINING`. Upstream: none.
 pub const DUEL_MD_CHAIN_EFFECT: u64 = 1 << 62;
+/// Fork extension (md A36): a chain in the window of a move out of a Main Phase or the Battle Phase is followed by
+/// "Continue your Main Phase?" / "Continue your Battle Step?"; no goes on with the move.
+pub const DUEL_MD_PHASE_STAY: u64 = 1 << 61;
+/// Its `MSG_SELECT_YESNO` descriptions (no system string has them).
+pub const DESC_MD_STAY_MAIN: u64 = (1 << 62) + 66;
+pub const DESC_MD_STAY_BATTLE: u64 = (1 << 62) + 96;
 pub const DUEL_MODE_SPEED: u64 = (DUEL_3_COLUMNS_FIELD
     | DUEL_NO_MAIN_PHASE_2
     | DUEL_TRAP_MONSTERS_NOT_USE_ZONE

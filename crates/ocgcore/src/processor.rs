@@ -987,7 +987,7 @@ steps! {
 
 steps! {
     /// `IdleCommand`.
-    IdleStep { Begin, Choose, Chain, FreeChain, EndAnnounce = 10, Leave, ChangePhase, Reposition, Invalid }
+    IdleStep { Begin, Choose, Chain, FreeChain, EndAnnounce = 10, Leave, ChangePhase, Reposition, Invalid, MoveWindow, StayAnswer }
 }
 
 steps! {
@@ -1037,7 +1037,7 @@ steps! {
 
 steps! {
     /// `BattleCommand`: the Battle Phase.
-    BattleStep { Begin, Choose, Chain, Attacker, Target, DirectAnswer, Confirm, Declare, Announce, SkipCheck, SkipAnswer, Check, ReplayAnswer, Store, Costs, FreeChain, FreeChainPick, DamageBegin = 19, DamageStart, AttackCheckA, RaiseDamage, AttackCheckB, Preview, AttackCheckC, Calculate, AfterCalc, Destroyed, Kept, Mark, Battled, BattledWindow, Cleanup, End, Finish = 39, ClearChain, EndStep, PhaseCheck, PhaseChoice, Done }
+    BattleStep { Begin, Choose, Chain, Attacker, Target, DirectAnswer, Confirm, Declare, Announce, SkipCheck, SkipAnswer, Check, ReplayAnswer, Store, Costs, FreeChain, FreeChainPick, DamageBegin = 19, DamageStart, AttackCheckA, RaiseDamage, AttackCheckB, Preview, AttackCheckC, Calculate, AfterCalc, Destroyed, Kept, Mark, Battled, BattledWindow, Cleanup, End, Finish = 39, ClearChain, EndStep, PhaseCheck, PhaseChoice, Done, MoveWindow, StayAnswer }
 }
 
 steps! {
@@ -1266,6 +1266,8 @@ pub(crate) struct BattleState {
     /// Upstream: `BattleCommand::cards_destroyed_by_battle`.
     pub(crate) battle_destroyed: Vec<CardId>,
     pub(crate) skip_m2: bool,
+    /// md A36 (`DUEL_MD_PHASE_STAY`): the command of the phase move whose window had a chain.
+    pub(crate) chained_move: Option<u32>,
     /// Upstream: `core.battle.force_turn_end` (relay duels: the turn ends when a duelist is replaced).
     pub(crate) force_turn_end: bool,
     /// Upstream: `core.battle.effect_damage_step` (0 none, 1 calculation started by `Duel.CalculateDamage`, 2 finishing).
@@ -3940,6 +3942,25 @@ impl Duel {
         Flow::Next
     }
 
+    /// The opponent's window before the turn player leaves a Main Phase.
+    fn main_phase_move_window(&mut self) {
+        let tp = self.infos.turn_player;
+        emit!(self, |w| {
+            w.u8(c::MSG_HINT as u8)
+                .u8(c::HINT_EVENT as u8)
+                .u8(tp.opponent().id())
+                .u64(23);
+        });
+        self.core.hint_timing[usize::from(tp.id())] = timing::MAIN_END;
+        self.proc.emplace(Unit::QuickEffect {
+            skip_freechain: false,
+            priority_player: tp.opponent(),
+            is_opponent: false,
+        });
+        self.core.triggers.priorities[usize::from(tp.id())] = true;
+        self.core.triggers.priorities[usize::from(tp.opponent().id())] = false;
+    }
+
     /// Upstream: `field::process(Processors::IdleCommand&)` step 0, effect-free.
     fn idle_command(
         &mut self,
@@ -3950,6 +3971,7 @@ impl Duel {
         match state {
             IdleStep::Begin => {
                 let tp = self.infos.turn_player;
+                let chained_move = self.core.battle.chained_move.take();
                 if self.core.battle.set_forced_attack {
                     self.core.battle.set_forced_attack = false;
                     self.proc.emplace(Unit::ForcedBattle { backup_phase: 0 });
@@ -4127,6 +4149,18 @@ impl Duel {
                     }
                 }
                 self.core.summoning.ssetable = ssetable;
+                if let Some(to) = chained_move.filter(|&to| match to {
+                    6 => self.core.battle.to_bp,
+                    _ => self.core.battle.to_ep,
+                }) {
+                    *phase_to_change_to = to;
+                    self.core.chains.select_chains.clear();
+                    self.proc.emplace(Unit::SelectYesNo {
+                        player: tp,
+                        description: c::DESC_MD_STAY_MAIN,
+                    });
+                    return Flow::goto(IdleStep::StayAnswer);
+                }
                 self.proc.emplace(Unit::SelectIdleCmd { player: tp });
                 Flow::Next
             }
@@ -4293,22 +4327,8 @@ impl Duel {
                     return Flow::Done;
                 }
                 // BP (6) or EP (7): the opponent gets a window first
-                let tp = self.infos.turn_player;
-                emit!(self, |w| {
-                    w.u8(c::MSG_HINT as u8)
-                        .u8(c::HINT_EVENT as u8)
-                        .u8(tp.opponent().id())
-                        .u64(23);
-                });
-                self.core.hint_timing[usize::from(tp.id())] = timing::MAIN_END;
-                self.proc.emplace(Unit::QuickEffect {
-                    skip_freechain: false,
-                    priority_player: tp.opponent(),
-                    is_opponent: false,
-                });
-                self.core.triggers.priorities[usize::from(tp.id())] = true;
-                self.core.triggers.priorities[usize::from(tp.opponent().id())] = false;
                 *phase_to_change_to = ctype as u32;
+                self.main_phase_move_window();
                 Flow::goto(IdleStep::EndAnnounce)
             }
             IdleStep::Chain => {
@@ -4359,11 +4379,31 @@ impl Duel {
                         skip_freechain: false,
                         skip_new: false,
                     });
-                    return Flow::Restart;
+                    if !self.field.is_flag(c::DUEL_MD_PHASE_STAY) {
+                        return Flow::Restart;
+                    }
+                    self.core.battle.chained_move = Some(*phase_to_change_to);
+                    return Flow::goto(IdleStep::MoveWindow);
+                }
+                if self.core.battle.chained_move.is_some() {
+                    return Flow::Restart; // which asks, when the move is still open
                 }
                 self.reset_phase(self.infos.phase);
                 self.adjust_all();
                 Flow::Next
+            }
+            IdleStep::MoveWindow => {
+                // the original asks the opponent again after the chain
+                self.main_phase_move_window();
+                Flow::goto(IdleStep::EndAnnounce)
+            }
+            IdleStep::StayAnswer => {
+                if self.returns_i32() != 0 {
+                    return Flow::Restart;
+                }
+                self.reset_phase(self.infos.phase);
+                self.adjust_all();
+                Flow::goto(IdleStep::Leave)
             }
             IdleStep::Leave => {
                 self.set_returns_i32(*phase_to_change_to as i32);

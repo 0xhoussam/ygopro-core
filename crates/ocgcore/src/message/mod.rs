@@ -20,7 +20,7 @@ use crate::wire::{Reader, Truncated, Writer};
 pub use layouts::{
     Attackable, BattleSide, CardLoc, CardPlace, CardSlot8, ChainChoice, CmdChain, CodePos,
     CounterCard, FirstOption, List8, Loc, ReloadBody, ReloadChain, ReloadPlayer, SetMoves,
-    SortEntry, SumCard, TagLists, Text, TributeCard, Wire, ZoneSlot,
+    SortEntry, SumCard, TagLists, Text, TributeCard, TriggerChoice, Wire, ZoneSlot,
 };
 
 /// Why a payload could not be decoded.
@@ -122,6 +122,8 @@ messages! {
     SelectOption = MSG_SELECT_OPTION { player: u8, options: List8<u64> },
     /// `MSG_SELECT_FIRST` (fork): the choice an effect opens with, asked before it is activated or once its card is placed.
     SelectFirst = MSG_SELECT_FIRST { player: u8, placed: u8, code: u32, loc: Loc, options: List8<FirstOption> },
+    /// `MSG_TRIGGER_CHOICES` (fork): the choices the optional effects of the prompt that follows open with.
+    TriggerChoices = MSG_TRIGGER_CHOICES { effects: Vec<TriggerChoice> },
     /// `MSG_SELECT_CARD`.
     SelectCard = MSG_SELECT_CARD { player: u8, cancelable: u8, min: u32, max: u32, cards: Vec<CardLoc> },
     /// `MSG_SELECT_CHAIN`.
@@ -504,7 +506,7 @@ mod tests {
         let n = ids.len();
         ids.dedup();
         assert_eq!(ids.len(), n);
-        assert_eq!(n, 88, "typed ids: {n}");
+        assert_eq!(n, 89, "typed ids: {n}");
         // the fork's Battle Phase step (md): one byte after the id
         let step = Message::decode(&[id(c::MSG_BATTLE_STEP), c::BATTLE_STEP_CALC]).unwrap();
         assert_eq!(

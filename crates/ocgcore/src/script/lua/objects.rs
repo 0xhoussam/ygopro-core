@@ -484,6 +484,8 @@ impl State {
             }
         }
         self.add_native_to_table("Group", "__gc", group_gc);
+        // the collector may run at any point of a read-only run
+        self.data.readers.borrow_mut().insert(group_gc as super::NativeFn as usize);
     }
 
     /// Creates the userdata for an object. Strong objects are anchored in the registry; weak ones

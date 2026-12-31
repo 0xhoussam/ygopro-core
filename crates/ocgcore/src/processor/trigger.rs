@@ -16,6 +16,9 @@ use crate::ids::{CardId, EffectId};
 use crate::types::constants as c;
 use crate::types::Player;
 
+/// The `spe_count` of a `MSG_SELECT_CHAIN` for the triggers of an event.
+const TRIGGER_WINDOW: u8 = 0x7f;
+
 impl Duel {
     fn controller_id(&self, card: CardId) -> u8 {
         self.cards[card.0 as usize]
@@ -335,7 +338,7 @@ impl Duel {
                         let player = self.core.current_player.expect("a current player");
                         self.proc.emplace(Unit::SelectChain {
                             player,
-                            spe_count: 0x7f,
+                            spe_count: TRIGGER_WINDOW,
                             forced: true,
                         });
                     }
@@ -458,7 +461,7 @@ impl Duel {
                 }
                 self.proc.emplace(Unit::SelectChain {
                     player,
-                    spe_count: 0x7f,
+                    spe_count: TRIGGER_WINDOW,
                     forced: false,
                 });
                 Flow::goto(PointStep::OptionalAnswer)
@@ -1067,6 +1070,9 @@ impl Duel {
                 .map(|ch| Some(ch.triggering_effect))
                 .collect();
             self.emit_effect_prompt(&offered);
+            if spe_count == TRIGGER_WINDOW && !forced {
+                self.tell_trigger_choices(player, 0..offered.len());
+            }
             let cards = &self.cards;
             emit!(self, |w| {
                 w.u8(c::MSG_SELECT_CHAIN as u8)
@@ -1130,6 +1136,9 @@ impl Duel {
                 return Flow::Done;
             }
             self.emit_effect_prompt(&[effect]);
+            if let Some(i) = self.link_on_offer(effect) {
+                self.tell_trigger_choices(player, i..i + 1);
+            }
             let k = &self.cards[card.0 as usize];
             let code = k.data.code;
             emit!(self, |w| {
@@ -1140,11 +1149,24 @@ impl Duel {
             self.set_returns_i32(-1);
             Flow::Next
         } else {
+            match self.first_answered() {
+                Some(FirstAnswer::Back) => {
+                    let ask = PromptState::Ask;
+                    return self.select_effect_yes_no(player, description, card, effect, ask);
+                }
+                Some(FirstAnswer::Go) => return Flow::Done,
+                Some(FirstAnswer::Retry) => return Flow::Next,
+                None => {}
+            }
             let ret = self.returns_i32();
             if ret != 0 && ret != 1 {
                 emit!(self, |w| {
                     w.u8(c::MSG_RETRY as u8);
                 });
+                return Flow::Next;
+            }
+            let link = self.link_on_offer(effect);
+            if ret == 1 && link.is_some_and(|i| self.ask_first(player, i)) {
                 return Flow::Next;
             }
             Flow::Done

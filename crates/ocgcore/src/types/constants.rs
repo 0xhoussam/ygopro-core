@@ -400,6 +400,11 @@ pub const MSG_LP_LOST: u64 = 217;
 /// phase for which an effect of the asked player waits. `u8` that player. The effect itself is not in the window: it is
 /// offered on its own once both players passed. Upstream: none.
 pub const MSG_PHASE_WAITING: u64 = 218;
+/// Fork extension (md A48, duels with [`DUEL_MD_CHAIN_EFFECT`]): sent before the `MSG_SELECT_CHAIN` of the optional
+/// triggers and before a `MSG_SELECT_EFFECTYN` when an effect it offers opens with a choice (`Duel.SelectOption`), which
+/// `MSG_SELECT_FIRST` asks for once the effect is picked. `u32` count, then per such effect: `u32` its entry in the
+/// prompt, `u8` count of options, then per option its `u64` description and `u8` 1 if it can be chosen. Upstream: none.
+pub const MSG_TRIGGER_CHOICES: u64 = 219;
 /// An answer to [`MSG_SELECT_FIRST`].
 pub const ASK_BACK: i32 = -1;
 /// An answer to [`MSG_SELECT_FIRST`].

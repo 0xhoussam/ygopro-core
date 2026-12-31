@@ -11,6 +11,8 @@
 //! a Spell or Trap face-up before it asks which of its effects to use. The scripts register such effects one by one, so
 //! the player's answer names one of them before the card moves. With [`c::ASK_WHICH`] the answer names the card, and
 //! the effect is asked for between the placement and the chain link.
+//!
+//! Fork extension (md A48): the options of the optional triggers on offer are told before their prompt.
 
 use crate::api::Duel;
 use crate::chain::Chain;
@@ -228,6 +230,38 @@ impl Duel {
                 w.u64(description).u8(u8::from(open));
             }
         });
+    }
+
+    /// Fork extension (md A48): tells which of the optional effects on offer open with a choice, and its options. The
+    /// original asks for the choice in place of a yes / no.
+    pub(crate) fn tell_trigger_choices(&mut self, player: Player, chains: std::ops::Range<usize>) {
+        if !self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
+            return;
+        }
+        let choices: Vec<(u32, Vec<(u64, bool)>)> = (0..)
+            .zip(chains)
+            .filter_map(|(entry, chain)| Some((entry, self.first_choice(player, chain)?)))
+            .collect();
+        if choices.is_empty() {
+            return;
+        }
+        emit!(self, |w| {
+            w.u8(c::MSG_TRIGGER_CHOICES as u8).u32(choices.len() as u32);
+            for (entry, options) in &choices {
+                w.u32(*entry).u8(options.len() as u8);
+                for &(description, open) in options {
+                    w.u64(description).u8(u8::from(open));
+                }
+            }
+        });
+    }
+
+    /// The place of `effect` among the links on offer.
+    pub(crate) fn link_on_offer(&self, effect: Option<EffectId>) -> Option<usize> {
+        let links = &self.core.chains.select_chains;
+        links
+            .iter()
+            .position(|l| Some(l.triggering_effect) == effect)
     }
 
     /// Asks the choice that option `chain` of the prompt opens with, if it has one. The prompt's answer is kept.

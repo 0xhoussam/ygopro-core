@@ -113,6 +113,8 @@ wire_struct! {
     ChainChoice { code: u32, loc: Loc, description: u64, mode: u8 }
     /// An option of `MSG_SELECT_FIRST`: `open` is 1 if it can be chosen.
     FirstOption { description: u64, open: u8 }
+    /// An effect of `MSG_TRIGGER_CHOICES` and the options it opens with.
+    TriggerChoice { entry: u32, options: List8<FirstOption> }
     /// A card that can attack.
     Attackable { code: u32, controller: u8, location: u8, sequence: u8, direct: u8 }
     /// A tribute candidate.

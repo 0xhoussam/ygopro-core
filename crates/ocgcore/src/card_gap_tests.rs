@@ -991,6 +991,49 @@ fn life_points_say_why_they_go_down() {
     );
 }
 
+/// Groups collected while the choice is looked for do not end the look.
+#[test]
+fn a_choice_is_found_while_garbage_is_collected() {
+    let (log, d) = first_choice_log(
+        "for i=1,20000 do Group.CreateGroup() end
+         Duel.MdOptions(10,20|1<<62,30)
+         chosen = Duel.SelectOption(tp,10,30)",
+        &[5, 1],
+    );
+    assert!(d.error().is_none(), "{:?}", d.error());
+    assert!(log.contains(&c::MSG_SELECT_FIRST), "{log:?}");
+}
+
+/// An optional trigger that opens with a choice tells its options before it is offered, and the choice is asked once it
+/// is picked, with a way back to the offer (md A48).
+#[test]
+fn a_trigger_tells_the_choice_it_opens_with() {
+    let trigger = format!(
+        "local t = Effect.CreateEffect(c0)
+         t:SetType({}); t:SetCode({}); t:SetRange({}); t:SetCountLimit(1)
+         t:SetTarget(function(e,tp,eg,ep,ev,re,r,rp,chk)
+             if chk==0 then return true end
+             Duel.MdOptions(10,20|1<<62,30)
+             chosen = Duel.SelectOption(tp,10,30)
+         end)
+         c0:RegisterEffect(t)",
+        c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_TRIGGER_O,
+        c::EVENT_PHASE | c::PHASE_STANDBY,
+        c::LOCATION_MZONE,
+    );
+    let offer = [c::MSG_TRIGGER_CHOICES, c::MSG_SELECT_EFFECTYN];
+    let (log, _, mut d) = option_run(&trigger, "", &[1, c::ASK_BACK, 1, 2]);
+    assert_eq!(log[..2], offer);
+    assert_eq!(log[2], c::MSG_SELECT_FIRST);
+    assert_eq!(log[3..5], offer, "back to the offer");
+    assert_eq!(log[5..7], [c::MSG_SELECT_FIRST, c::MSG_CHAINING]);
+    assert_eq!(d.script_global_integer("chosen"), Some(1));
+    // Declined, it is over.
+    let (log, _, _) = option_run(&trigger, "", &[0]);
+    assert_eq!(log[..2], offer);
+    assert!(!log.contains(&c::MSG_SELECT_FIRST));
+}
+
 /// [`first_choice_log`] with what the script tells (`MSG_ASKER`, `MSG_DECK_ORDERED`, `MSG_DIE_CHANGED`) and the changes
 /// of Life Points.
 fn target_run(target: &str, answers: &[i32]) -> (Vec<u64>, Vec<Vec<u8>>, Duel) {
@@ -1080,6 +1123,8 @@ fn run_ignition(before: &str, target: &str, answers: &[i32], deck: u32) -> Run {
                 c::MSG_SELECT_IDLECMD,
                 c::MSG_SELECT_OPTION,
                 c::MSG_SELECT_FIRST,
+                c::MSG_SELECT_EFFECTYN,
+                c::MSG_TRIGGER_CHOICES,
                 c::MSG_CHAINING,
                 c::MSG_HINT,
             ]

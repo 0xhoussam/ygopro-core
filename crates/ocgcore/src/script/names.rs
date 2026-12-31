@@ -540,6 +540,7 @@ pub(crate) const EFFECT: &[&str] = &[
     "Reset",
     "GetFieldID",
     "SetDescription",
+    "MdShow",
     "SetCode",
     "SetRange",
     "SetTargetRange",

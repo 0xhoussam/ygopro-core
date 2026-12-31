@@ -517,8 +517,9 @@ pub unsafe extern "C" fn OCG_DuelSetBoardStateHandler(
     }));
 }
 
-/// `OCG_DuelQueryPlayerEffects` (fork extension, `Duel::query_player_effects`): six bytes per effect, the card code
-/// (little endian), the owner and the affected player; valid until the next call on this duel.
+/// `OCG_DuelQueryPlayerEffects` (fork extension, `Duel::query_player_effects`): fifteen bytes per effect, the card
+/// code (little endian), the owner, the affected player, the kind of the value it shows (0: none) and that value
+/// (little endian, 64 bits); valid until the next call on this duel.
 #[no_mangle]
 pub unsafe extern "C" fn OCG_DuelQueryPlayerEffects(
     duel: *mut c_void,
@@ -534,7 +535,12 @@ pub unsafe extern "C" fn OCG_DuelQueryPlayerEffects(
         .iter()
         .flat_map(|e| {
             let c = e.code.to_le_bytes();
-            [c[0], c[1], c[2], c[3], e.owner, e.affects]
+            let (kind, value) = e.shown.unwrap_or_default();
+            let mut row = [0; 15];
+            row[..4].copy_from_slice(&c);
+            row[4..7].copy_from_slice(&[e.owner, e.affects, kind]);
+            row[7..].copy_from_slice(&value.to_le_bytes());
+            row
         })
         .collect();
     // SAFETY: `length` is the caller's out parameter.

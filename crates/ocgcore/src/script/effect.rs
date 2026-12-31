@@ -93,6 +93,8 @@ pub struct EffectData {
     /// Fork (md A24): a script registered it while its card was not initializing: what the original keeps as a node of
     /// its continuous-effect registry. See [`crate::api::BoardState::nodes`].
     pub node: bool,
+    /// Fork extension (md): the value its entry of the player effect query shows (`Effect:MdShow`).
+    pub shown: Option<(u8, u64)>,
 }
 
 impl EffectData {
@@ -138,6 +140,7 @@ impl EffectData {
             active_handler: None,
             lua: ObjHandle::default(),
             node: false,
+            shown: None,
         }
     }
 }
@@ -389,6 +392,16 @@ macro_rules! getter {
 }
 
 setter!(set_description, 2, |e, v: u64| { e.description = v });
+/// Fork extension (md): `Effect:MdShow(kind, value)`, the declared or remembered value the effect's entry of
+/// [`crate::api::Duel::query_player_effects`] carries.
+fn md_show(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let id = EffectId::from_lua(cx, 1)?;
+    cx.check_count(3)?;
+    let shown = (u8::from_lua(cx, 2)?, u64::from_lua(cx, 3)?);
+    effect(cx, id)?.shown = Some(shown);
+    Ok(Flow::Return)
+}
+
 setter!(set_code, 2, |e, v: u32| { e.code = v });
 setter!(set_category, 2, |e, v: u64| { e.category = v });
 
@@ -861,6 +874,7 @@ pub fn register(state: &mut State) {
             ("UseCountLimit", use_count_limit),
             ("RestoreCountLimit", restore_count_limit),
             ("SetDescription", set_description),
+            ("MdShow", md_show),
             ("SetCode", set_code),
             ("SetRange", set_range),
             ("SetTargetRange", set_target_range),

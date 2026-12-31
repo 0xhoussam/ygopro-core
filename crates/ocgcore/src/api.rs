@@ -213,6 +213,9 @@ pub struct PlayerEffect {
     pub owner: u8,
     /// The player it applies to (one entry per affected player).
     pub affects: u8,
+    /// The value the effect was given to show (`Effect:MdShow`): what kind of value it is and the value. The
+    /// kinds are the scripts' own.
+    pub shown: Option<(u8, u64)>,
 }
 
 /// The bits of `QUERY_EFFECT_FLAGS` (fork extension, md A9): the md client's card info status icons
@@ -8188,7 +8191,8 @@ impl Duel {
 
     /// The effects on the players (fork extension), in the order they were registered, one entry per card, owner and
     /// affected player: those registered on the duel that are still to reset (`Duel.RegisterEffect`, lingering
-    /// effects) and the cards' own player-targeted effects. It only reads.
+    /// effects) and the cards' own player-targeted effects. A card has one entry more for every other value its
+    /// effects show ([`PlayerEffect::shown`]). It only reads.
     ///
     /// An effect affects the players its target ranges name; one with no player target reaches the sides whose
     /// locations it ranges over. Duel effects without a reset (scripts' global checks) are not listed.
@@ -8210,6 +8214,7 @@ impl Duel {
             if !(lingering && d.reset_flag != 0 || targeted) {
                 continue;
             }
+            let d_shown = d.shown;
             let (Some(card), s, o) = (d.handler, d.s_range, d.o_range) else {
                 continue;
             };
@@ -8233,9 +8238,24 @@ impl Duel {
                     code,
                     owner,
                     affects: player,
+                    shown: d_shown,
                 };
-                if hit && !out.contains(&entry) {
-                    out.push(entry);
+                if !hit {
+                    continue;
+                }
+                // A card's effects of one kind of value are one entry; those without a value belong to it.
+                let same =
+                    |x: &&mut PlayerEffect| (x.code, x.owner, x.affects) == (code, owner, player);
+                let mut its = out.iter_mut().filter(same);
+                match (entry.shown, its.next()) {
+                    (_, None) => out.push(entry),
+                    (Some(_), Some(first)) if first.shown.is_none() => first.shown = entry.shown,
+                    (Some(_), Some(first))
+                        if first.shown != entry.shown && its.all(|x| x.shown != entry.shown) =>
+                    {
+                        out.push(entry);
+                    }
+                    _ => {}
                 }
             }
         }
@@ -10273,6 +10293,55 @@ mod tests {
         assert!(d.load_script("=mset", lock(23, 0).as_bytes()));
         let q = d.query_player(0).unwrap();
         assert!(!q.can_summon && !q.can_set);
+    }
+
+    #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
+    fn a_player_effect_carries_the_value_it_shows() {
+        struct Data;
+        impl Host for Data {
+            fn card_data(&mut self, code: u32) -> Option<CardData> {
+                Some(CardData {
+                    code,
+                    card_type: c::TYPE_MONSTER as u32,
+                    ..CardData::default()
+                })
+            }
+            fn load_script(&mut self, _: &str) -> Option<Cow<'_, [u8]>> {
+                Some(Cow::Borrowed(b"function c1.initial_effect() end"))
+            }
+        }
+        let mut d = Duel::builder(Data).seed([1, 2, 3, 4]).build().unwrap();
+        let _ = d.new_card(NewCard {
+            team: Player::One,
+            duelist: 0,
+            code: 1,
+            controller: Player::One,
+            location: Location::GRAVE,
+            sequence: 0,
+            position: Position::FACEUP_ATTACK,
+        });
+        let mut show = |n: u32, value: &str| {
+            let script = format!(
+                "local c = Duel.GetFieldGroup(0, 0x10, 0):GetFirst()
+                 local e = Effect.CreateEffect(c); e:SetType(2); e:SetProperty(0x800); e:SetCode(22)
+                 e:SetTargetRange(1, 0); e:SetReset(0x40000200); {value} Duel.RegisterEffect(e, 0)"
+            );
+            assert!(d.load_script(&format!("=e{n}"), script.as_bytes()));
+            d.query_player_effects()
+                .iter()
+                .map(|e| e.shown)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(show(0, ""), [None]);
+        // The same card's effect with a value is the same entry.
+        assert_eq!(show(1, "e:MdShow(3, 77)"), [Some((3, 77))]);
+        assert_eq!(show(2, "e:MdShow(3, 77)"), [Some((3, 77))]);
+        assert_eq!(show(3, ""), [Some((3, 77))]);
+        assert_eq!(show(4, "e:MdShow(3, 5)"), [Some((3, 77)), Some((3, 5))]);
     }
 
     #[test]

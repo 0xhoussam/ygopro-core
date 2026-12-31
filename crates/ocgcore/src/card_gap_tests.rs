@@ -7,13 +7,16 @@ use crate::types::{Location, Player, Position};
 use std::borrow::Cow;
 
 const SPELL_TOKEN: u32 = 50;
+const SPELL: u32 = 51;
 
-/// Every card is a Level 4 Normal Monster, except [`SPELL_TOKEN`].
+/// Every card is a Level 4 Normal Monster, except [`SPELL_TOKEN`] and [`SPELL`].
 struct Data;
 impl Host for Data {
     fn card_data(&mut self, code: u32) -> Option<CardData> {
         let card_type = if code == SPELL_TOKEN {
             c::TYPE_SPELL | c::TYPE_TOKEN
+        } else if code == SPELL {
+            c::TYPE_SPELL
         } else {
             c::TYPE_MONSTER | c::TYPE_NORMAL
         };
@@ -1086,12 +1089,13 @@ fn run_ignition(before: &str, target: &str, answers: &[i32], deck: u32) -> Run {
                 log.push(kind);
             }
             if kind == c::MSG_SELECT_FIRST {
-                // player, code, location, then the three options and which are open
+                // player, placed, code, location, then the three options and which are open
                 assert_eq!(
-                    (f[1], f[2], f[7], f[16]),
+                    (f[1], f[3], f[8], f[17]),
                     (0, 1, c::LOCATION_MZONE as u8, 3)
                 );
-                let options: Vec<(u8, u8)> = f[17..].chunks(9).map(|o| (o[0], o[8])).collect();
+                assert_eq!(f[2] == 1, log.contains(&c::MSG_CHAINING));
+                let options: Vec<(u8, u8)> = f[18..].chunks(9).map(|o| (o[0], o[8])).collect();
                 assert_eq!(options, [(10, 1), (20, 0), (30, 1)]);
             }
         }
@@ -1186,6 +1190,13 @@ fn the_choice_an_activation_opens_with_is_asked_first() {
     let (log, mut d) = first_choice_log(choice, &[ACTIVATE, c::ASK_LATER, 0]);
     assert_eq!(log, [IDLE, FIRST, CHAINING, HINT, OPTION, IDLE]);
     assert_eq!(get(&mut d, "chosen"), 0);
+
+    // The activation asks with the closed option too, which stays closed; there is no way back.
+    let answers = [ACTIVATE, c::ASK_PLACED, c::ASK_BACK, 1, 2];
+    let (log, mut d) = first_choice_log(choice, &answers);
+    assert_eq!(log[..6], [IDLE, FIRST, CHAINING, HINT, FIRST, RETRY]);
+    assert_eq!(log[6..], [RETRY, IDLE]);
+    assert_eq!(get(&mut d, "chosen"), 1);
 
     // Something is done before the choice: it is not asked first, and not done twice.
     let paid = format!("Duel.PayLPCost(tp,100) {choice}");
@@ -1317,4 +1328,203 @@ fn a_player_effect_shows_what_its_cards_rule_names() {
     assert!(list.iter().all(|&s| s == Some((4, 6))), "{list:?}");
     // No card was picked.
     assert_eq!(one("3,'S',''", "", plain), None);
+}
+
+/// [`Data`] with the script of [`SPELL`].
+struct Spell(String);
+impl Host for Spell {
+    fn card_data(&mut self, code: u32) -> Option<CardData> {
+        Data.card_data(code)
+    }
+    fn load_script(&mut self, name: &str) -> Option<Cow<'_, [u8]>> {
+        (name == format!("c{SPELL}.lua")).then(|| Cow::Borrowed(self.0.as_bytes()))
+    }
+}
+
+/// A duel by the original's rules with `cards` of player 1 (code, location, sequence; `c0`, `c1`, ... in the script) that
+/// goes on until the answers are used up: what was asked and told, and the duel. `ZONE` picks the first free zone.
+fn original_run(
+    cards: &[(u32, Location, u32)],
+    script: &str,
+    spell: &str,
+    answers: &[i32],
+) -> (Vec<Vec<u8>>, Duel) {
+    let mut b = Duel::builder(Spell(spell.into()))
+        .seed([1, 2, 3, 4])
+        .flags(c::DUEL_MD_CHAIN_EFFECT);
+    let deck = (0..8).map(|i| (3, Location::DECK, i));
+    for (code, location, sequence) in cards.iter().copied().chain(deck) {
+        b = b.card(NewCard {
+            team: Player::One,
+            duelist: 0,
+            controller: Player::One,
+            code,
+            location,
+            sequence,
+            position: if location == Location::MZONE {
+                Position::FACEUP_ATTACK
+            } else {
+                Position::FACEDOWN_DEFENSE
+            },
+        });
+    }
+    let mut d = b.build().unwrap();
+    for i in 0..cards.len() {
+        let h = d.cards[i].lua.clone();
+        d.lua_mut().set_global_object(&format!("c{i}"), &h);
+    }
+    let src = format!(
+        "used = 0
+         function effect(card, kind, code, range, number, more)
+             local e = Effect.CreateEffect(card); e:SetType(kind); e:SetCode(code)
+             if range then e:SetRange(range) end
+             e:SetDescription(number)
+             e:SetOperation(function() used = used * 10 + number end)
+             if more then more(e) end
+             card:RegisterEffect(e)
+         end
+         {script}"
+    );
+    assert!(d.load_script("=t", src.as_bytes()), "{:?}", d.error());
+    d.start();
+    let (mut log, mut answers) = (Vec::new(), answers.iter());
+    for _ in 0..300 {
+        let status = d.process();
+        let mut last = Vec::new();
+        for f in crate::wire::frames(&d.take_messages()).unwrap() {
+            last = f.to_vec();
+            log.push(last.clone());
+        }
+        match status {
+            crate::Status::Continue => {}
+            crate::Status::Awaiting if u64::from(last[0]) == c::MSG_SELECT_PLACE => {
+                d.respond(&[0, field::SZONE as u8, 0]);
+            }
+            // nothing to respond with
+            crate::Status::Awaiting
+                if u64::from(last[0]) == c::MSG_SELECT_CHAIN && last[12..16] == [0; 4] =>
+            {
+                d.respond(&(-1i32).to_le_bytes());
+            }
+            crate::Status::Awaiting => match answers.next() {
+                Some(a) => d.respond(&a.to_le_bytes()),
+                None => break,
+            },
+            _ => break,
+        }
+    }
+    assert_eq!(d.error(), None);
+    (log, d)
+}
+
+/// The messages of `kinds`, in order.
+fn of_kinds(log: &[Vec<u8>], kinds: &[u64]) -> Vec<u64> {
+    let kind = |f: &Vec<u8>| u64::from(f[0]);
+    log.iter().map(kind).filter(|k| kinds.contains(k)).collect()
+}
+
+/// Which effect of a Spell is used is asked once it is in its zone, with no way back (md A45).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn the_effect_of_a_placed_card_is_chosen_there() {
+    use c::{
+        MSG_CHAINING as CHAINING, MSG_MOVE as MOVE, MSG_RETRY as RETRY, MSG_SELECT_FIRST as FIRST,
+    };
+    let spell = format!(
+        "function c{SPELL}.initial_effect(c)
+             for number = 1, 3 do
+                 local e = Effect.CreateEffect(c); e:SetType({activate}); e:SetCode({free})
+                 e:SetDescription(number)
+                 if number == 2 then e:SetCondition(function() return false end) end
+                 e:SetOperation(function() used = used * 10 + number end)
+                 c:RegisterEffect(e)
+             end
+         end",
+        activate = c::EFFECT_TYPE_ACTIVATE,
+        free = c::EVENT_FREE_CHAIN,
+    );
+    let run = |answers: &[i32]| original_run(&[(SPELL, Location::HAND, 0)], "", &spell, answers);
+    let kinds = [CHAINING, MOVE, RETRY, FIRST];
+    let used = |d: &mut Duel| d.script_global_integer("used").unwrap();
+
+    // not to be left, not with the closed one
+    let (log, mut d) = run(&[c::ASK_WHICH | 5, c::ASK_BACK, 1, 2]);
+    let order = of_kinds(&log, &kinds);
+    let from = order.iter().position(|&k| k == FIRST).unwrap();
+    assert_eq!(
+        order[from - 1..from + 4],
+        [MOVE, FIRST, RETRY, RETRY, CHAINING]
+    );
+    assert_eq!(used(&mut d), 3);
+    let asked = log.iter().find(|f| u64::from(f[0]) == FIRST).unwrap();
+    let options: Vec<(u8, u8)> = asked[18..].chunks(9).map(|o| (o[0], o[8])).collect();
+    assert_eq!(options, [(1, 1), (2, 0), (3, 1)]);
+    // named by the answer: as before
+    let (log, mut d) = run(&[5]);
+    assert!(!of_kinds(&log, &kinds).contains(&FIRST));
+    assert_eq!(used(&mut d), 1);
+}
+
+/// The effects that wait for the End Phase come one at a time after its windows (md A46).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn waiting_effects_come_one_by_one_after_the_window() {
+    use c::{
+        MSG_CHAINING as CHAINING, MSG_PHASE_WAITING as WAITING, MSG_SELECT_CHAIN as WINDOW,
+        MSG_SELECT_EFFECTYN as ASK,
+    };
+    const END: i32 = 7;
+    let trigger = c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_TRIGGER_O;
+    let must = c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_TRIGGER_F;
+    let script = format!(
+        "local mz, phase = {mz}, {phase}
+         effect(c0,{trigger},phase,mz,1)
+         effect(c1,{trigger},phase,mz,2)
+         effect(c2,{must},phase,mz,3)
+         effect(c3,{trigger},phase,mz,4)
+         effect(c0,{quick},{free},mz,5,function(e) e:SetCountLimit(1) end)
+         Duel.MdPhaseOrder({end_phase},'12,10,11,10')",
+        mz = c::LOCATION_MZONE,
+        phase = c::EVENT_PHASE | c::PHASE_END,
+        end_phase = c::PHASE_END,
+        quick = c::EFFECT_TYPE_QUICK_O,
+        free = c::EVENT_FREE_CHAIN,
+    );
+    let cards = [
+        (11, Location::MZONE, 0),
+        (13, Location::MZONE, 1),
+        (10, Location::MZONE, 2),
+        (12, Location::MZONE, 3),
+    ];
+    let end_phase = |answers: &[i32]| {
+        let (log, mut d) = original_run(&cards, &script, "", answers);
+        let from = log
+            .iter()
+            .position(|f| u64::from(f[0]) == c::MSG_NEW_PHASE && f[1..3] == [0, 2])
+            .unwrap();
+        let log = log[from..].to_vec();
+        let asked: Vec<u8> = (log.iter())
+            .filter(|f| u64::from(f[0]) == ASK)
+            .map(|f| f[2])
+            .collect();
+        let used = d.script_global_integer("used").unwrap();
+        (
+            of_kinds(&log, &[CHAINING, WAITING, WINDOW, ASK]),
+            asked,
+            used,
+        )
+    };
+    // (the first answer passes the window of the move to the End Phase)
+    // The window has the fast effect only; then the listed cards in order: 12 (no), 10 (must), the window again
+    // (passed), 11 (yes), the window, and 13 (no), which the list does not name.
+    let (order, asked, used) = end_phase(&[-1, -1, END, -1, 0, -1, -1, -1, 1, -1, -1, -1, 0]);
+    assert_eq!(asked, [12, 11, 13]);
+    assert_eq!(used, 31);
+    assert_eq!(order[..4], [WAITING, WINDOW, ASK, CHAINING]);
 }

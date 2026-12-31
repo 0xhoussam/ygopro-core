@@ -371,9 +371,11 @@ pub const MSG_POSITION_PLACES: u64 = 210;
 pub const MSG_PHASE_SKIPPED: u64 = 211;
 /// Fork extension (md A40, duels with [`DUEL_MD_CHAIN_EFFECT`]): the effect just picked from `MSG_SELECT_IDLECMD`,
 /// `MSG_SELECT_BATTLECMD` or `MSG_SELECT_CHAIN` opens with a choice (`Duel.SelectOption`), asked before it is
-/// activated. `u8` player, `u32` code, the card's location as `get_info_location` writes it, `u8` count, then per
-/// option its `u64` description and `u8` 1 if it can be chosen. Answered with an `i32`: the option from 0;
-/// [`ASK_BACK`]: do not activate, the prompt before is asked again; [`ASK_LATER`]: activate, and ask then.
+/// activated. `u8` player, `u8` 1 if the card is already in its zone, `u32` code, the card's location as
+/// `get_info_location` writes it, `u8` count, then per option its `u64` description and `u8` 1 if it can be chosen.
+/// Answered with an `i32`: the option from 0; and before the activation also [`ASK_BACK`]: do not activate, the prompt
+/// before is asked again; [`ASK_LATER`]: activate, and ask then for the options that can be chosen (`MSG_SELECT_OPTION`);
+/// [`ASK_PLACED`]: activate, and ask then for all of them (this message again).
 /// Upstream: none.
 pub const MSG_SELECT_FIRST: u64 = 212;
 /// Fork extension (md A40, duels with [`DUEL_MD_CHAIN_EFFECT`]): sent right after a `MSG_EFFECT_PROMPT` when a card of
@@ -394,10 +396,21 @@ pub const MSG_DIE_CHANGED: u64 = 216;
 /// Points by an effect ("you lose 1000 LP", `Duel.MdLoseLP`), not Life Points that become a value. `u8` player, `u32`
 /// what is lost, which may be more than the player has. Upstream: none.
 pub const MSG_LP_LOST: u64 = 217;
+/// Fork extension (md A46, duels with [`DUEL_MD_CHAIN_EFFECT`]): the `MSG_SELECT_CHAIN` that follows is the window of a
+/// phase for which an effect of the asked player waits. `u8` that player. The effect itself is not in the window: it is
+/// offered on its own once both players passed. Upstream: none.
+pub const MSG_PHASE_WAITING: u64 = 218;
 /// An answer to [`MSG_SELECT_FIRST`].
 pub const ASK_BACK: i32 = -1;
 /// An answer to [`MSG_SELECT_FIRST`].
 pub const ASK_LATER: i32 = -2;
+/// An answer to [`MSG_SELECT_FIRST`] (md A45).
+pub const ASK_PLACED: i32 = -3;
+/// Fork extension (md A45, duels with [`DUEL_MD_CHAIN_EFFECT`]): added to an answer that activates an effect
+/// (`MSG_SELECT_IDLECMD`, `MSG_SELECT_BATTLECMD`, `MSG_SELECT_CHAIN`), it activates the card with its effect still open.
+/// The card is put in its zone face-up, then `MSG_SELECT_FIRST` lists the effects of that card and class, the ones that
+/// cannot be used closed. That question is answered with an open option only. Upstream: none.
+pub const ASK_WHICH: i32 = 1 << 30;
 /// Fork extension (md): a filtered search over a hand, Deck or Extra Deck, made by the resolving
 /// link's own effect, found fewer than [`SEARCH_SHORT_BELOW`] cards. Payload: `u8` chain link,
 /// `u8` searching player (the script's `player` argument), `u16` location mask of that player,

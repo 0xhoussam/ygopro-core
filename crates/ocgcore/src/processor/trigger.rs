@@ -966,14 +966,19 @@ impl Duel {
                         .select_chains
                         .remove(usize::try_from(ret).expect("a selected index"));
                     let e = newchain.triggering_effect;
-                    self.core
-                        .triggers
-                        .delayed_quick
-                        .retain(|(de, devt)| !(*de == e && *devt == newchain.evt));
+                    let open = self.is_effect_open();
+                    if !open {
+                        self.core
+                            .triggers
+                            .delayed_quick
+                            .retain(|(de, devt)| !(*de == e && *devt == newchain.evt));
+                    }
                     self.core.chains.new_chains.push(newchain);
                     let handler = self.handler_of(e);
                     self.cards[handler.0 as usize].status |= c::STATUS_CHAINING as u32;
-                    self.effect_dec_count(e, priority.id());
+                    if !open {
+                        self.effect_dec_count(e, priority.id());
+                    }
                     self.proc.emplace(Unit::AddChain);
                     self.proc.emplace(Unit::QuickEffect {
                         skip_freechain: false,
@@ -1087,6 +1092,7 @@ impl Duel {
                 Some(FirstAnswer::Retry) => return Flow::Next,
                 None => {}
             }
+            let which = self.take_ask_which();
             let ret = self.returns_i32();
             if !forced && ret == -1 {
                 return Flow::Done;
@@ -1096,6 +1102,10 @@ impl Duel {
                     w.u8(c::MSG_RETRY as u8);
                 });
                 return Flow::Next;
+            }
+            if which {
+                self.leave_open(player, ret as usize, false);
+                return Flow::Done;
             }
             // a trigger that must activate has no way back
             if !forced && self.ask_first(player, ret as usize) {

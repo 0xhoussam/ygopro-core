@@ -212,9 +212,9 @@ fn typed_answer(
             }
         }
         S::YesNo => R::Bool(r.below(2) == 1),
-        S::First { open } => {
+        S::First { open, placed } => {
             let open: Vec<usize> = (0..open.len()).filter(|&i| open[i]).collect();
-            match open.get(below(r, open.len() + 1)) {
+            match open.get(below(r, open.len() + usize::from(!placed))) {
                 Some(&i) => R::Index(i),
                 None => R::AskLater,
             }

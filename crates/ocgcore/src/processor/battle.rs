@@ -6,6 +6,7 @@
 //! windows) are ported.
 
 use super::first_choice::FirstAnswer;
+use super::phase_order::PhaseAsk;
 use super::{
     timing, AdjustStep, BattleStep, DamageStepStep, Flow, ForcedBattleStep, Frame, PromptState,
     Stage, UniqueDestroyStep, Unit,
@@ -1582,6 +1583,7 @@ impl Duel {
                             phase: c::PHASE_BATTLE as u32,
                             is_opponent: false,
                             priority_passed: false,
+                            ask: PhaseAsk::default(),
                         });
                     } else {
                         self.core.hint_timing[ti] = 0;
@@ -1792,7 +1794,9 @@ impl Duel {
                     chain.triggering_player = tp.id();
                     self.core.chains.new_chains.push(chain);
                     self.cards[handler.0 as usize].status |= c::STATUS_CHAINING as u32;
-                    self.effect_dec_count(e, tp.id());
+                    if !self.is_effect_open() {
+                        self.effect_dec_count(e, tp.id());
+                    }
                     self.core.chains.select_chains.clear();
                     self.proc.emplace(Unit::AddChain);
                     self.proc.emplace(Unit::QuickEffect {
@@ -3035,6 +3039,7 @@ impl Duel {
                     phase: c::PHASE_BATTLE as u32,
                     is_opponent: false,
                     priority_passed: false,
+                    ask: PhaseAsk::default(),
                 });
                 self.adjust_all();
                 Flow::Next
@@ -3571,6 +3576,7 @@ impl Duel {
                 Some(FirstAnswer::Retry) => return Flow::Next,
                 None => {}
             }
+            let which = self.take_ask_which();
             let choice = self.returns_i32();
             let (t, sel) = ((choice & 0xffff) as u32, ((choice as u32) >> 16) as usize);
             let invalid = t > 3
@@ -3584,7 +3590,9 @@ impl Duel {
                 });
                 return Flow::Next;
             }
-            if t == 0 && self.ask_first(player, sel) {
+            if t == 0 && which {
+                self.leave_open(player, sel, true);
+            } else if t == 0 && self.ask_first(player, sel) {
                 return Flow::Next;
             }
             return Flow::Done;

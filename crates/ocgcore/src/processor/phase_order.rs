@@ -1,0 +1,181 @@
+//! Fork extension (md A46): the windows and the waiting effects of a phase, in the original's order.
+//!
+//! Upstream lists the effects that wait for a phase ("during the End Phase", ...) beside the fast effects of the
+//! player's window: a pass declines them all. In the original (duel.dll 0x1805E8530 End Phase, 0x1805EF590 Standby Phase,
+//! 0x1805C6240 and 0x1805DE4D0 start and end of the Battle Phase) the two are apart:
+//!
+//! 1. both players get a window for fast effects, the turn player first, again after each chain;
+//! 2. the waiting effects come one at a time, the turn player's first, in the order of a list of cards
+//!    (`Duel.MdPhaseOrder`). One that must be used starts its chain, another is asked about on its own. A no goes on with
+//!    the next one, anything that happens goes back to 1. Each is offered once in a phase;
+//! 3. in the End Phase, the hand limit; after a discard, 2 again.
+
+use std::cmp::Reverse;
+use std::collections::HashMap;
+
+use crate::api::Duel;
+use crate::chain::Chain;
+use crate::ids::EffectId;
+use crate::processor::{Flow, PhaseStep, Unit};
+use crate::types::constants as c;
+use crate::types::Player;
+
+/// Where a `Unit::PhaseEvent` is, in a duel with `DUEL_MD_CHAIN_EFFECT`.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(crate) struct PhaseAsk {
+    /// The windows are over: the waiting effects come.
+    waiting: bool,
+    /// The effects already offered, with the field id of their card (a card that comes back is a new one).
+    asked: Vec<(EffectId, u32)>,
+}
+
+impl PhaseAsk {
+    /// Something happened: the windows again.
+    pub(crate) fn windows(&mut self) {
+        self.waiting = false;
+    }
+
+    /// Both players passed, or the turn player discarded: the waiting effects.
+    pub(crate) fn effects(&mut self) {
+        self.waiting = true;
+    }
+
+    pub(crate) fn is_waiting(&self) -> bool {
+        self.waiting
+    }
+}
+
+/// `Duel.MdPhaseOrder`: the place of a card's waiting effect in a phase.
+pub(crate) type PhaseOrder = HashMap<(u32, u32), u16>;
+
+/// An effect that waits for the phase.
+struct Waiting {
+    effect: EffectId,
+    /// The player may decline it.
+    optional: bool,
+    /// It starts a chain (else it just applies).
+    trigger: bool,
+}
+
+impl Duel {
+    pub(crate) fn md_phase_order(&mut self, phase: u32, codes: &[u32]) {
+        for (place, &code) in (0..).zip(codes) {
+            // a card listed twice waits at its first place
+            self.core.phase_order.entry((phase, code)).or_insert(place);
+        }
+    }
+
+    /// The effects of `player` that wait for `phase`.
+    fn waiting_effects(&mut self, phase: u32, player: Player) -> Vec<Waiting> {
+        let event = self.core.triggers.nil_event.event_code;
+        let nil_event = self.core.triggers.nil_event.clone();
+        let mut out = Vec::new();
+        let triggers = [
+            (self.field.effects.trigger_f.range(event), false),
+            (self.field.effects.trigger_o.range(event), true),
+        ];
+        for (effects, optional) in triggers {
+            for effect in effects {
+                self.effect_set_activate_location(effect);
+                if self.effect_is_activateable(effect, player.id(), &nil_event, [false; 5]) {
+                    out.push(Waiting {
+                        effect,
+                        optional,
+                        trigger: true,
+                    });
+                }
+            }
+        }
+        let applied: Vec<EffectId> = self.field.effects.continuous.range(event);
+        for effect in applied {
+            if self.effect_handler_player(effect) == player.id()
+                && self.effect_is_activateable(effect, player.id(), &nil_event, [false; 5])
+            {
+                out.push(Waiting {
+                    effect,
+                    optional: false,
+                    trigger: false,
+                });
+            }
+        }
+        for effect in self.control_ending(phase, player) {
+            out.push(Waiting {
+                effect,
+                optional: false,
+                trigger: false,
+            });
+        }
+        out
+    }
+
+    /// The place of a waiting effect of one player. An effect of a card the list does not name comes after it, those
+    /// that just apply last; then the effects of one card by where their copies are.
+    fn waiting_place(&self, phase: u32, w: &Waiting) -> (u32, Reverse<bool>, u8, u32, EffectId) {
+        let handler = self.handler_of(w.effect);
+        let card = &self.cards[handler.0 as usize];
+        let place = |code: u32| self.core.phase_order.get(&(phase, code)).copied();
+        let place = place(card.data.code).or_else(|| place(card.data.alias));
+        let at = card.location;
+        (
+            place.map_or(u32::MAX, u32::from),
+            Reverse(w.trigger),
+            at.trailing_zeros() as u8,
+            card.sequence,
+            w.effect,
+        )
+    }
+
+    fn asked_key(&self, effect: EffectId) -> (EffectId, u32) {
+        let handler = self.handler_of(effect);
+        (effect, self.cards[handler.0 as usize].fieldid_r)
+    }
+
+    /// The next waiting effect of the phase, or on to its end.
+    pub(crate) fn next_waiting(
+        &mut self,
+        phase: u32,
+        is_opponent: &mut bool,
+        ask: &mut PhaseAsk,
+    ) -> Flow {
+        let tp = self.infos.turn_player;
+        for player in [tp, tp.opponent()] {
+            let mut waiting = self.waiting_effects(phase, player);
+            waiting.retain(|w| !w.trigger || !ask.asked.contains(&self.asked_key(w.effect)));
+            let Some(next) = waiting
+                .into_iter()
+                .min_by_key(|w| self.waiting_place(phase, w))
+            else {
+                continue;
+            };
+            *is_opponent = player != tp;
+            self.effects[next.effect.0 as usize].id = self.field.next_field_id();
+            self.core.chains.select_chains = vec![Chain::new(next.effect)];
+            if next.trigger {
+                ask.asked.push(self.asked_key(next.effect));
+            }
+            if !next.optional {
+                self.set_returns_i32(0);
+                return Flow::goto(PhaseStep::Ask);
+            }
+            self.proc.emplace(Unit::SelectEffectYesNo {
+                player,
+                description: 0,
+                card: self.handler_of(next.effect),
+                effect: Some(next.effect),
+            });
+            return Flow::Next;
+        }
+        Flow::goto(PhaseStep::CheckEnd)
+    }
+
+    /// Tells that an effect of `player` waits for the phase whose window opens. One the player declined still counts.
+    pub(crate) fn tell_waiting(&mut self, phase: u32, player: Player, ask: &PhaseAsk) {
+        let waits = (self.waiting_effects(phase, player).iter())
+            .any(|w| w.optional || !w.trigger || !ask.asked.contains(&self.asked_key(w.effect)));
+        if waits {
+            emit!(self, |w| {
+                w.u8(c::MSG_PHASE_WAITING as u8).u8(player.id());
+            });
+        }
+    }
+}

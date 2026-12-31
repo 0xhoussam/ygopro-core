@@ -149,8 +149,10 @@ pub enum Shape {
         /// The total to remove.
         total: u32,
     },
-    /// `Index` of an open option, `Cancel` (do not activate) or `AskLater`.
+    /// `Index` of an open option; before the activation also `Cancel` (do not activate), `AskLater` or `AskPlaced`.
     First {
+        /// Whether the card is already in its zone.
+        placed: bool,
         /// Which options can be chosen.
         open: Vec<bool>,
     },
@@ -211,6 +213,8 @@ pub enum Response {
     Cancel,
     /// The choice before an activation: activate, and ask then.
     AskLater,
+    /// The choice before an activation: activate, and ask then with the closed options too.
+    AskPlaced,
     /// Unselect: `n` over `selectable` followed by `selected`.
     Pick(usize),
     /// Unselect: done (or cancel when only cancelable).
@@ -371,10 +375,14 @@ fn shape_of(m: &Message) -> Option<(u8, Shape)> {
         M::SelectYesNo { player, .. } | M::SelectEffectYn { player, .. } => (*player, Shape::YesNo),
         M::SelectOption { player, options } => (*player, Shape::Choice { n: options.0.len() }),
         M::SelectFirst {
-            player, options, ..
+            player,
+            placed,
+            options,
+            ..
         } => (
             *player,
             Shape::First {
+                placed: *placed != 0,
                 open: options.0.iter().map(|o| o.open != 0).collect(),
             },
         ),
@@ -768,18 +776,21 @@ fn encode(shape: &Shape, response: &Response) -> Result<Vec<u8>, InvalidResponse
             distinct(order, *n, "card")?;
             Ok(order.iter().map(|&i| i as u8).collect())
         }
-        (Shape::First { open }, Response::Index(i)) => {
+        (Shape::First { open, .. }, Response::Index(i)) => {
             in_list(*i, open.len(), "option")?;
             if !open[*i] {
                 return illegal(format!("option {i} cannot be chosen now"));
             }
             Ok(i32le(*i as i32))
         }
-        (Shape::First { .. }, Response::Cancel) => {
+        (Shape::First { placed: false, .. }, Response::Cancel) => {
             Ok(i32le(crate::types::constants::ASK_BACK))
         }
-        (Shape::First { .. }, Response::AskLater) => {
+        (Shape::First { placed: false, .. }, Response::AskLater) => {
             Ok(i32le(crate::types::constants::ASK_LATER))
+        }
+        (Shape::First { placed: false, .. }, Response::AskPlaced) => {
+            Ok(i32le(crate::types::constants::ASK_PLACED))
         }
         (Shape::Order { .. }, Response::KeepOrder) => Ok(vec![0xff]),
         (
@@ -860,6 +871,7 @@ impl Response {
             Self::Cards(_) => "Cards",
             Self::Cancel => "Cancel",
             Self::AskLater => "AskLater",
+            Self::AskPlaced => "AskPlaced",
             Self::Pick(_) => "Pick",
             Self::Finish => "Finish",
             Self::Zones(_) => "Zones",
@@ -985,15 +997,20 @@ mod tests {
         );
         assert!(encode(&s, &Response::Cancel).is_err(), "not cancelable");
 
-        let s = Shape::First {
+        let first = |placed| Shape::First {
+            placed,
             open: vec![true, false],
         };
-        let bytes = |r| encode(&s, &r);
+        let bytes = |r| encode(&first(false), &r);
         assert_eq!(bytes(Response::Index(0)).unwrap(), 0i32.to_le_bytes());
         assert!(bytes(Response::Index(1)).is_err(), "a closed option");
         assert!(bytes(Response::Index(2)).is_err(), "out of range");
         assert_eq!(bytes(Response::Cancel).unwrap(), (-1i32).to_le_bytes());
         assert_eq!(bytes(Response::AskLater).unwrap(), (-2i32).to_le_bytes());
+        assert_eq!(bytes(Response::AskPlaced).unwrap(), (-3i32).to_le_bytes());
+        for r in [Response::Cancel, Response::AskLater, Response::AskPlaced] {
+            assert!(encode(&first(true), &r).is_err(), "already placed");
+        }
     }
 
     #[test]

@@ -2611,7 +2611,7 @@ impl Duel {
                     }
                 }
                 if !self.core.chains.is_activated_effect {
-                    return Flow::Next;
+                    return Flow::goto(AddChainStep::Which);
                 }
                 let e = self.core.chains.new_chains[0].triggering_effect;
                 let handler = self
@@ -2647,6 +2647,7 @@ impl Duel {
                         );
                         zone = self.effect_limit_zone(e, tp, &evt);
                         if zone == 0 {
+                            self.core.first.forget();
                             return Flow::Done;
                         }
                     }
@@ -2657,6 +2658,7 @@ impl Duel {
                         // `loc = peffect->get_value()`: the effect names the location it is activated into
                         let value = self.effect_get_value(e, None, &[]);
                         if value == 0 {
+                            self.core.first.forget();
                             return Flow::Done;
                         }
                         loc = u64::from(value as u32);
@@ -2679,7 +2681,7 @@ impl Duel {
                     )
                     .expect("the activation location is a zone");
                 }
-                Flow::Next
+                Flow::goto(AddChainStep::Which)
             }
             AddChainStep::Activate => {
                 let mut clit = self.core.chains.new_chains.remove(0);
@@ -3161,6 +3163,24 @@ impl Duel {
                 Flow::goto(AddChainStep::Check)
             }
             AddChainStep::Finish => Flow::Done,
+            AddChainStep::Which => {
+                if !self.is_effect_open() {
+                    return Flow::goto(AddChainStep::Activate);
+                }
+                let link = &self.core.chains.new_chains[0];
+                let (e, player) = (link.triggering_effect, link.triggering_player);
+                self.proc.emplace(Unit::SelectFirst {
+                    player: crate::types::Player::from_id(player).expect("a player"),
+                    card: self
+                        .effect_get_handler(e)
+                        .expect("a chained effect has a handler"),
+                });
+                Flow::Next
+            }
+            AddChainStep::Chosen => {
+                self.take_which();
+                Flow::goto(AddChainStep::Activate)
+            }
         }
     }
 
@@ -3683,7 +3703,7 @@ impl Duel {
     }
 
     /// The entries of `MSG_EFFECTS_CLOSED` for a prompt that offers `effects`.
-    fn closed_effects(&self, effects: &[Option<EffectId>]) -> Vec<(u32, u8, u64)> {
+    pub(crate) fn closed_effects(&self, effects: &[Option<EffectId>]) -> Vec<(u32, u8, u64)> {
         // (card, class) -> its first entry and the descriptions offered
         let mut cards: Vec<(CardId, u8, u32, Vec<u64>)> = Vec::new();
         for (i, e) in effects.iter().enumerate() {
@@ -3734,7 +3754,7 @@ impl Duel {
     /// registered the effect. A copied effect is counted within its copy and names the copied
     /// card; an effect neither the card nor a copy registered has no number
     /// ([`CHAIN_EFFECT_NONE`](c::CHAIN_EFFECT_NONE)).
-    fn prompt_effect(&self, e: Option<EffectId>) -> (u8, u8, u32) {
+    pub(crate) fn prompt_effect(&self, e: Option<EffectId>) -> (u8, u8, u32) {
         const NONE: (u8, u8, u32) = (c::CHAIN_EFFECT_NONE, 0, 0);
         let Some(e) = e else {
             return NONE;

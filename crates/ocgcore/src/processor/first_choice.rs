@@ -5,10 +5,17 @@
 //! an effect, its cost and target functions are run up to their first `Duel.SelectOption`, with only the script
 //! functions that change nothing allowed (`read_only`); what they may write (the links of the chain, labels,
 //! categories and properties) is put back. The options found are asked with `MSG_SELECT_FIRST`, and the activation's own
-//! `Duel.SelectOption` then takes the answer. A function that does anything else first keeps its question where it is.
+//! `Duel.SelectOption` then takes the answer, or asks with the closed options too ([`c::ASK_PLACED`]). A function that does anything else first keeps its question where it is.
+//!
+//! Fork extension (md A45): which effect of a card is activated, asked once the card is in its zone. The original places
+//! a Spell or Trap face-up before it asks which of its effects to use. The scripts register such effects one by one, so
+//! the player's answer names one of them before the card moves. With [`c::ASK_WHICH`] the answer names the card, and
+//! the effect is asked for between the placement and the chain link.
 
 use crate::api::Duel;
-use crate::ids::EffectId;
+use crate::chain::Chain;
+use crate::ids::{CardId, EffectId};
+use crate::processor::{Flow, Unit};
 use crate::types::constants as c;
 use crate::types::Player;
 
@@ -27,12 +34,30 @@ pub(crate) struct FirstChoice {
     asked: Option<Asked>,
     /// The option chosen for the effect being activated.
     answer: Option<(EffectId, u8, u64)>,
+    /// The options kept for the question of the effect being activated ([`c::ASK_PLACED`]).
+    kept: Option<(EffectId, u8, Vec<(u64, bool)>)>,
+    /// `Duel.SelectOption` asks with the closed options too.
+    all_asked: Option<Vec<(u64, bool)>>,
+    /// The effects one of which the card being activated will use.
+    which: Option<Which>,
+}
+
+/// The effects of a card that is activated with its effect still open.
+#[derive(Debug)]
+struct Which {
+    player: u8,
+    /// Whether a command of the player's own turn activates the card, not an answer in a chain window.
+    command: bool,
+    /// In the card's order: description, and the link if the effect can be used.
+    options: Vec<(u64, Option<Chain>)>,
 }
 
 impl FirstChoice {
     /// The effect is activated: an answer it did not take is void.
     pub(crate) fn forget(&mut self) {
         self.answer = None;
+        self.kept = None;
+        self.which = None;
     }
 }
 
@@ -56,9 +81,159 @@ pub(crate) enum FirstAnswer {
 }
 
 impl Duel {
+    /// Takes [`c::ASK_WHICH`] off the answer to a command or chain prompt, and says whether it was there.
+    pub(crate) fn take_ask_which(&mut self) -> bool {
+        self.core.first.which = None;
+        let r = self.returns_i32();
+        let which = r > 0 && r & c::ASK_WHICH != 0 && self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT);
+        if which {
+            self.set_returns_i32(r & !c::ASK_WHICH);
+        }
+        which
+    }
+
+    /// Option `chain` of the prompt is activated with its effect still open. Nothing is left open when its card has only
+    /// one effect of that class.
+    pub(crate) fn leave_open(&mut self, player: Player, chain: usize, command: bool) {
+        let links = self.core.chains.select_chains.clone();
+        let effect = |l: &Chain| Some(l.triggering_effect);
+        let key = |d: &Self, l: &Chain| {
+            let (class, ordinal, _) = d.prompt_effect(effect(l));
+            (d.effect_get_handler(l.triggering_effect), class, ordinal)
+        };
+        let (handler, class, _) = key(self, &links[chain]);
+        let mut options: Vec<(u8, u64, Option<Chain>)> = Vec::new();
+        for link in &links {
+            let (h, k, ordinal) = key(self, link);
+            if (h, k) == (handler, class) && options.iter().all(|o| o.0 != ordinal) {
+                let description = self.effects[link.triggering_effect.0 as usize].description;
+                options.push((ordinal, description, Some(link.clone())));
+            }
+        }
+        let offered: Vec<_> = links.iter().map(effect).collect();
+        for (entry, ordinal, description) in self.closed_effects(&offered) {
+            let (h, k, _) = key(self, &links[entry as usize]);
+            if (h, k) == (handler, class) {
+                options.push((ordinal, description, None));
+            }
+        }
+        if options.len() < 2 {
+            return;
+        }
+        options.sort_by_key(|o| o.0);
+        self.core.first.which = Some(Which {
+            player: player.id(),
+            command,
+            options: options.into_iter().map(|o| (o.1, o.2)).collect(),
+        });
+    }
+
+    /// Whether the effect of the card being activated is still open.
+    pub(crate) fn is_effect_open(&self) -> bool {
+        self.core.first.which.is_some()
+    }
+
+    /// `Unit::SelectFirst`: which effect the card in its zone uses, or which option its effect takes.
+    pub(crate) fn select_first(&mut self, player: Player, card: CardId, ask: bool) -> Flow {
+        let first = &self.core.first;
+        let options: Vec<(u64, bool)> = match (&first.all_asked, &first.which) {
+            (Some(all), _) => all.clone(),
+            (None, Some(which)) => which.options.iter().map(|o| (o.0, o.1.is_some())).collect(),
+            (None, None) => return Flow::Done,
+        };
+        if ask {
+            self.emit_select_first(player, card, true, &options);
+            return Flow::Next;
+        }
+        let at = usize::try_from(self.returns_i32()).ok();
+        let Some(at) = at.filter(|&i| options.get(i).is_some_and(|o| o.1)) else {
+            emit!(self, |w| {
+                w.u8(c::MSG_RETRY as u8);
+            });
+            return Flow::Next;
+        };
+        if self.core.first.all_asked.take().is_some() {
+            // The script counts the options it gave.
+            let given = options[..at].iter().filter(|o| o.1).count();
+            self.set_returns_i32(given as i32);
+        }
+        Flow::Done
+    }
+
+    /// `Duel.SelectOption` of the effect whose question was kept for now: asks it with the closed options too.
+    pub(crate) fn ask_kept(&mut self, player: u8, options: &[u64]) -> bool {
+        let Some((effect, asked, all)) = &self.core.first.kept else {
+            return false;
+        };
+        let open = all.iter().filter(|o| o.1).map(|o| o.0);
+        if self.core.reason_effect != Some(*effect)
+            || player != *asked
+            || !open.eq(options.iter().copied())
+        {
+            return false;
+        }
+        let (Some(card), Some(player)) =
+            (self.effect_get_handler(*effect), Player::from_id(player))
+        else {
+            return false;
+        };
+        self.core.first.all_asked = self.core.first.kept.take().map(|k| k.2);
+        self.core.selection.select_options = options.to_vec();
+        self.proc.emplace(Unit::SelectFirst { player, card });
+        true
+    }
+
+    /// The effect is chosen: its link takes the place of the one the card was activated with.
+    pub(crate) fn take_which(&mut self) {
+        let at = usize::try_from(self.returns_i32()).unwrap_or(0);
+        let Some(which) = self.core.first.which.take() else {
+            return;
+        };
+        let Some((_, Some(chosen))) = which.options.into_iter().nth(at) else {
+            return;
+        };
+        let e = chosen.triggering_effect;
+        if which.command {
+            let code = self.effects[e.0 as usize].code;
+            let link = &mut self.core.chains.new_chains[0];
+            link.triggering_effect = e;
+            link.evt.event_code = code;
+        } else {
+            self.core
+                .triggers
+                .delayed_quick
+                .retain(|(de, devt)| !(*de == e && *devt == chosen.evt));
+            self.core.chains.new_chains[0] = chosen;
+        }
+        self.effect_dec_count(e, which.player);
+    }
+
+    fn emit_select_first(
+        &mut self,
+        player: Player,
+        card: CardId,
+        placed: bool,
+        options: &[(u64, bool)],
+    ) {
+        let cards = &self.cards;
+        emit!(self, |w| {
+            let card = &cards[card.0 as usize];
+            w.u8(c::MSG_SELECT_FIRST as u8)
+                .u8(player.id())
+                .u8(u8::from(placed));
+            w.u32(card.data.code);
+            card.write_info_location(w);
+            w.u8(options.len() as u8);
+            for &(description, open) in options {
+                w.u64(description).u8(u8::from(open));
+            }
+        });
+    }
+
     /// Asks the choice that option `chain` of the prompt opens with, if it has one. The prompt's answer is kept.
     pub(crate) fn ask_first(&mut self, player: Player, chain: usize) -> bool {
         self.core.first.answer = None;
+        self.core.first.kept = None;
         if !self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
             return false;
         }
@@ -69,17 +244,7 @@ impl Duel {
         let Some(handler) = self.effect_get_handler(effect) else {
             return false;
         };
-        let cards = &self.cards;
-        emit!(self, |w| {
-            let card = &cards[handler.0 as usize];
-            w.u8(c::MSG_SELECT_FIRST as u8).u8(player.id());
-            w.u32(card.data.code);
-            card.write_info_location(w);
-            w.u8(options.len() as u8);
-            for &(description, open) in &options {
-                w.u64(description).u8(u8::from(open));
-            }
-        });
+        self.emit_select_first(player, handler, false, &options);
         self.core.first.asked = Some(Asked {
             reply: self.returns.clone(),
             effect,
@@ -96,7 +261,9 @@ impl Duel {
         if r == c::ASK_BACK {
             return Some(FirstAnswer::Back);
         }
-        if r != c::ASK_LATER {
+        if r == c::ASK_PLACED {
+            self.core.first.kept = Some((asked.effect, asked.player, asked.options));
+        } else if r != c::ASK_LATER {
             let open = usize::try_from(r).ok().and_then(|i| asked.options.get(i));
             let Some(&(description, true)) = open else {
                 self.core.first.asked = Some(asked);

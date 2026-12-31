@@ -19,8 +19,8 @@ use crate::types::Player;
 use crate::wire::{Reader, Truncated, Writer};
 pub use layouts::{
     Attackable, BattleSide, CardLoc, CardPlace, CardSlot8, ChainChoice, CmdChain, CodePos,
-    CounterCard, FirstOption, List8, Loc, ReloadBody, ReloadChain, ReloadPlayer, SetMoves, SortEntry, SumCard,
-    TagLists, Text, TributeCard, Wire, ZoneSlot,
+    CounterCard, FirstOption, List8, Loc, ReloadBody, ReloadChain, ReloadPlayer, SetMoves,
+    SortEntry, SumCard, TagLists, Text, TributeCard, Wire, ZoneSlot,
 };
 
 /// Why a payload could not be decoded.
@@ -120,8 +120,8 @@ messages! {
     SelectYesNo = MSG_SELECT_YESNO { player: u8, description: u64 },
     /// `MSG_SELECT_OPTION`.
     SelectOption = MSG_SELECT_OPTION { player: u8, options: List8<u64> },
-    /// `MSG_SELECT_FIRST` (fork): the choice an effect opens with, asked before it is activated.
-    SelectFirst = MSG_SELECT_FIRST { player: u8, code: u32, loc: Loc, options: List8<FirstOption> },
+    /// `MSG_SELECT_FIRST` (fork): the choice an effect opens with, asked before it is activated or once its card is placed.
+    SelectFirst = MSG_SELECT_FIRST { player: u8, placed: u8, code: u32, loc: Loc, options: List8<FirstOption> },
     /// `MSG_SELECT_CARD`.
     SelectCard = MSG_SELECT_CARD { player: u8, cancelable: u8, min: u32, max: u32, cards: Vec<CardLoc> },
     /// `MSG_SELECT_CHAIN`.
@@ -445,9 +445,13 @@ mod tests {
             },
             Message::SelectFirst {
                 player: 0,
+                placed: 1,
                 code: 5,
                 loc: loc.clone(),
-                options: List8(vec![FirstOption { description: 7, open: 1 }]),
+                options: List8(vec![FirstOption {
+                    description: 7,
+                    open: 1,
+                }]),
             },
             Message::ShowHint {
                 text: Text(b"hi".to_vec()),
@@ -518,7 +522,13 @@ mod tests {
         let m = Message::decode(&raw).unwrap();
         assert_eq!(
             m,
-            Message::SearchShort { link: 1, player: 0, own: 0, opp: 1, found: 2 }
+            Message::SearchShort {
+                link: 1,
+                player: 0,
+                own: 0,
+                opp: 1,
+                found: 2
+            }
         );
         assert_eq!(m.encode(), raw);
     }

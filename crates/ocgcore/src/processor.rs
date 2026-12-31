@@ -55,6 +55,7 @@ mod cards;
 mod control;
 mod destroy;
 mod first_choice;
+mod phase_order;
 mod nothing;
 pub(crate) use nothing::{Counting, PickRule};
 mod shown;
@@ -62,6 +63,7 @@ pub(crate) use shown::{ShowRule, Source};
 mod tells;
 mod hand_place;
 use first_choice::FirstAnswer;
+use phase_order::PhaseAsk;
 mod last_chance;
 pub(crate) mod restrict;
 pub(crate) use cards::{sum_selection_ok, ReturnCards, SendToParam};
@@ -151,6 +153,8 @@ pub(crate) enum Unit {
         phase: u32,
         is_opponent: bool,
         priority_passed: bool,
+        /// Fork (md A46).
+        ask: phase_order::PhaseAsk,
     },
     PointEvent {
         skip_trigger: bool,
@@ -181,6 +185,11 @@ pub(crate) enum Unit {
     /// `Duel.SelectOption` (the options are in `core.selection.select_options`).
     SelectOption {
         player: Player,
+    },
+    /// Fork (md A45): which effect the card just put in its zone uses.
+    SelectFirst {
+        player: Player,
+        card: CardId,
     },
     /// `Processors::SortCard` over `core.selection.select_cards`.
     SortCard {
@@ -691,6 +700,7 @@ impl Unit {
             | Self::SelectEffectYesNo { player, .. }
             | Self::SelectYesNo { player, .. }
             | Self::SelectOption { player }
+            | Self::SelectFirst { player, .. }
             | Self::SortCard { player, .. }
             | Self::AnnounceMask { player, .. }
             | Self::AnnounceNumber { player }
@@ -718,6 +728,7 @@ impl Unit {
                 | Self::SelectEffectYesNo { .. }
                 | Self::SelectYesNo { .. }
                 | Self::SelectOption { .. }
+                | Self::SelectFirst { .. }
                 | Self::SortCard { .. }
                 | Self::AnnounceMask { .. }
                 | Self::AnnounceNumber { .. }
@@ -1016,7 +1027,7 @@ steps! {
 
 steps! {
     /// `AddChain`: put the next pending effect on the chain.
-    AddChainStep { Begin, Check, Activate, Limit, Reserve, Pick, Cost, Target, Announce, Continuous = 10, Loop, Finish }
+    AddChainStep { Begin, Check, Activate, Limit, Reserve, Pick, Cost, Target, Announce, Continuous = 10, Loop, Finish, Which, Chosen }
 }
 
 steps! {
@@ -1491,6 +1502,8 @@ pub(crate) struct Core {
     pub(crate) md_option: u8,
     /// Fork extension (md A40): the choice an activation opens with, asked before it.
     pub(crate) first: first_choice::FirstChoice,
+    /// Fork (md A46): `Duel.MdPhaseOrder`.
+    pub(crate) phase_order: phase_order::PhaseOrder,
     /// Fork extension (md A42): picks that find no card.
     pub(crate) picks: nothing::Picks,
     /// Fork extension (md A43): what effects on a player show.
@@ -1861,7 +1874,14 @@ impl Duel {
                 phase,
                 is_opponent,
                 priority_passed,
-            } => self.phase_event(*phase, is_opponent, priority_passed, PhaseStep::at(step)),
+                ask,
+            } => self.phase_event(
+                *phase,
+                is_opponent,
+                priority_passed,
+                ask,
+                PhaseStep::at(step),
+            ),
             Unit::PointEvent {
                 skip_trigger,
                 skip_freechain,
@@ -1900,6 +1920,9 @@ impl Duel {
                 PromptState::at(step),
             ),
             Unit::SelectOption { player } => self.select_option(*player, PromptState::at(step)),
+            Unit::SelectFirst { player, card } => {
+                self.select_first(*player, *card, PromptState::at(step) == PromptState::Ask)
+            }
             Unit::SortCard { player, is_chain } => {
                 self.sort_card(*player, *is_chain, PromptState::at(step))
             }
@@ -2762,6 +2785,7 @@ impl Duel {
                     phase: c::PHASE_DRAW as u32,
                     is_opponent: false,
                     priority_passed: false,
+                    ask: PhaseAsk::default(),
                 });
                 Flow::Next
             }
@@ -2816,6 +2840,7 @@ impl Duel {
                     phase: c::PHASE_STANDBY as u32,
                     is_opponent: false,
                     priority_passed: false,
+                    ask: PhaseAsk::default(),
                 });
                 Flow::Next
             }
@@ -2900,6 +2925,7 @@ impl Duel {
                     phase: c::PHASE_BATTLE_START as u32,
                     is_opponent: false,
                     priority_passed: false,
+                    ask: PhaseAsk::default(),
                 });
                 Flow::Next
             }
@@ -3037,6 +3063,7 @@ impl Duel {
                     phase: c::PHASE_END as u32,
                     is_opponent: false,
                     priority_passed: false,
+                    ask: PhaseAsk::default(),
                 });
                 Flow::Next
             }
@@ -4241,7 +4268,9 @@ impl Duel {
                     newchain.triggering_player = tp.id();
                     self.core.chains.new_chains.push(newchain);
                     self.cards[handler.0 as usize].status |= c::STATUS_CHAINING as u32;
-                    self.effect_dec_count(e, tp.id());
+                    if !self.is_effect_open() {
+                        self.effect_dec_count(e, tp.id());
+                    }
                     self.core.chains.select_chains.clear();
                     self.proc.emplace(Unit::AddChain);
                     self.proc.emplace(Unit::QuickEffect {
@@ -4557,6 +4586,7 @@ impl Duel {
                 Some(FirstAnswer::Retry) => return Flow::Next,
                 None => {}
             }
+            let which = self.take_ask_which();
             let r = self.returns_i32();
             let (t, sel) = ((r & 0xffff) as u32, (r >> 16) as u32 as usize);
             let hand = self.field.players[usize::from(player.id())].hand.len();
@@ -4577,7 +4607,9 @@ impl Duel {
                 });
                 return Flow::Next;
             }
-            if t == 5 && self.ask_first(player, sel) {
+            if t == 5 && which {
+                self.leave_open(player, sel, true);
+            } else if t == 5 && self.ask_first(player, sel) {
                 return Flow::Next;
             }
             return Flow::Done;
@@ -4692,14 +4724,50 @@ impl Duel {
         }
     }
 
+    /// The effects that give `player` control of a card until `phase` of this turn.
+    fn control_ending(&mut self, phase: u32, player: Player) -> Vec<crate::ids::EffectId> {
+        let tp = self.infos.turn_player.id();
+        let mut out = Vec::new();
+        for e in self.field.effects.pheff.clone() {
+            let d = &self.effects[e.0 as usize];
+            if u64::from(d.code) != c::EFFECT_SET_CONTROL
+                || u64::from(d.reset_flag) & u64::from(phase) == 0
+            {
+                continue;
+            }
+            let (reset_flag, reset_count, handler) =
+                (u64::from(d.reset_flag), d.reset_count, d.handler);
+            let pid = self.effect_handler_player(e);
+            if pid != player.id()
+                || !((reset_flag & c::RESET_SELF_TURN != 0 && pid == tp)
+                    || (reset_flag & c::RESET_OPPO_TURN != 0 && pid != tp))
+                || reset_count != 1
+            {
+                continue;
+            }
+            let handler = handler.expect("a control effect has a handler");
+            if self.effect_get_value(e, Some(handler), &[])
+                == self.cards[handler.0 as usize]
+                    .controller
+                    .map_or(-1, |p| i64::from(p.id()))
+            {
+                out.push(e);
+            }
+        }
+        out
+    }
+
     /// Upstream: `field::process(Processors::PhaseEvent&)`, effect-free: both players pass.
     fn phase_event(
         &mut self,
         phase: u32,
         is_opponent: &mut bool,
         priority_passed: &mut bool,
+        ask: &mut PhaseAsk,
         state: PhaseStep,
     ) -> Flow {
+        // Fork (md A46): the windows, then the waiting effects one by one.
+        let apart = self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT);
         match state {
             PhaseStep::Begin => {
                 let skip_code = match phase as u64 {
@@ -4734,8 +4802,18 @@ impl Duel {
                 self.core.chains.select_chains.clear();
                 let phase_event = self.core.triggers.nil_event.event_code;
                 let nil_event = self.core.triggers.nil_event.clone();
+                if apart && ask.is_waiting() {
+                    return self.next_waiting(phase, is_opponent, ask);
+                }
                 let (mut tf_count, mut to_count) = (0, 0);
-                for e in self.field.effects.trigger_f.range(phase_event) {
+                let events = |set: &crate::effects::EffectContainer| {
+                    if apart {
+                        Vec::new()
+                    } else {
+                        set.range(phase_event)
+                    }
+                };
+                for e in events(&self.field.effects.trigger_f) {
                     self.effect_set_activate_location(e);
                     if !self.effect_is_activateable(e, check_player.id(), &nil_event, [false; 5]) {
                         continue;
@@ -4748,7 +4826,7 @@ impl Duel {
                     tf_count += 1;
                 }
                 let mut cn_count = 0;
-                for e in self.field.effects.continuous.range(phase_event) {
+                for e in events(&self.field.effects.continuous) {
                     // `effects.continuous_effect` may change in `is_activateable`
                     if self.effect_handler_player(e) != check_player.id()
                         || !self.effect_is_activateable(
@@ -4768,42 +4846,18 @@ impl Duel {
                     cn_count += 1;
                 }
                 let mut free_chain_count = 0;
-                // all effects taking control non-permanently are only until End Phase, not until Turn end
-                for e in self.field.effects.pheff.clone() {
-                    let d = &self.effects[e.0 as usize];
-                    if u64::from(d.code) != c::EFFECT_SET_CONTROL
-                        || u64::from(d.reset_flag) & u64::from(phase) == 0
-                    {
-                        continue;
+                if !apart {
+                    for e in self.control_ending(phase, check_player) {
+                        self.core
+                            .chains
+                            .select_chains
+                            .push(crate::chain::Chain::new(e));
+                        cn_count += 1;
                     }
-                    let (reset_flag, reset_count, handler) =
-                        (u64::from(d.reset_flag), d.reset_count, d.handler);
-                    let pid = self.effect_handler_player(e);
-                    let tp = self.infos.turn_player.id();
-                    if pid != check_player.id()
-                        || !((reset_flag & c::RESET_SELF_TURN != 0 && pid == tp)
-                            || (reset_flag & c::RESET_OPPO_TURN != 0 && pid != tp))
-                        || reset_count != 1
-                    {
-                        continue;
-                    }
-                    let handler = handler.expect("a control effect has a handler");
-                    if self.effect_get_value(e, Some(handler), &[])
-                        != self.cards[handler.0 as usize]
-                            .controller
-                            .map_or(-1, |p| i64::from(p.id()))
-                    {
-                        continue;
-                    }
-                    self.core
-                        .chains
-                        .select_chains
-                        .push(crate::chain::Chain::new(e));
-                    cn_count += 1;
                 }
                 self.core.triggers.spe_effect[usize::from(check_player.id())] = 0;
-                if !self.core.adjust.hand_adjusted {
-                    for e in self.field.effects.trigger_o.range(phase_event) {
+                if apart || !self.core.adjust.hand_adjusted {
+                    for e in events(&self.field.effects.trigger_o) {
                         self.effect_set_activate_location(e);
                         if !self.effect_is_activateable(
                             e,
@@ -4915,6 +4969,9 @@ impl Duel {
                     c::PHASE_BATTLE => 25,
                     _ => 26,
                 };
+                if apart {
+                    self.tell_waiting(phase, check_player, ask);
+                }
                 emit!(self, |w| {
                     w.u8(c::MSG_HINT as u8)
                         .u8(c::HINT_EVENT as u8)
@@ -4948,7 +5005,15 @@ impl Duel {
             }
             PhaseStep::Ask => {
                 if self.returns_i32() == -1 {
+                    if apart && ask.is_waiting() {
+                        return Flow::Restart;
+                    }
                     if *priority_passed {
+                        if apart {
+                            ask.effects();
+                            *priority_passed = false;
+                            return Flow::Restart;
+                        }
                         return Flow::goto(PhaseStep::CheckEnd);
                     }
                     *priority_passed = true;
@@ -5022,9 +5087,17 @@ impl Duel {
                     skip_freechain: false,
                     skip_new: false,
                 });
+                if apart {
+                    ask.windows();
+                    *is_opponent = false;
+                }
                 Flow::Restart
             }
             PhaseStep::Resolve => {
+                if apart {
+                    ask.windows();
+                    *is_opponent = false;
+                }
                 self.adjust_instant();
                 self.proc.emplace(Unit::PointEvent {
                     skip_trigger: false,
@@ -5088,6 +5161,7 @@ impl Duel {
                 });
                 *is_opponent = false;
                 *priority_passed = false;
+                ask.effects();
                 Flow::Restart
             }
             PhaseStep::Reset => {

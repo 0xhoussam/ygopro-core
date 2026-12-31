@@ -3627,6 +3627,17 @@ fn md_pick_rule(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// Fork extension (md A46): `Duel.MdPhaseOrder(phase, codes)`: the order in which the effects that wait for `phase` are
+/// used, by the codes of their cards, separated by commas.
+fn md_phase_order(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(2)?;
+    let phase = u32::from_lua(cx, 1)?;
+    let codes = cx.display_string(2).unwrap_or_default();
+    let codes: Vec<u32> = codes.split(',').filter_map(|w| w.parse().ok()).collect();
+    duel(cx)?.md_phase_order(phase, &codes);
+    Ok(Flow::Return)
+}
+
 /// Fork extension (md A43): `Duel.MdShowRule(code, kind, source, words)`: an effect that card `code` registers for a player
 /// shows a value of `kind` (`Effect.MdShow`). `source`: `L` the effect's label, `M` its second one, `D` one less than the
 /// label, `V` its value, `P` the link's parameter, `E` the label of the effect resolving, `R` the card it answers, `S` the
@@ -3849,6 +3860,9 @@ fn select_option(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     duel(cx)?.tell_asker();
     if duel(cx)?.take_first_answer(player, &options) {
         return select_option_done(cx);
+    }
+    if duel(cx)?.ask_kept(player, &options) {
+        return Ok(Flow::YieldThen(select_option_done));
     }
     duel(cx)?.start_select_option(player, options);
     Ok(Flow::YieldThen(select_option_done))
@@ -4614,6 +4628,7 @@ pub fn register(state: &mut State) {
             ("MdLoseLP", md_lose_lp),
             ("MdNothing", md_nothing),
             ("MdPickRule", md_pick_rule),
+            ("MdPhaseOrder", md_phase_order),
             ("MdShowRule", md_show_rule),
             ("DiscardHand", discard_hand),
             ("Recover", recover),

@@ -3792,6 +3792,9 @@ impl Duel {
                 let Some(peff) = peff else {
                     self.field.players[p].lp -= *cost as i32;
                     let paid = *cost;
+                    if !self.core.chains.chain_solving && self.pays_a_cost(reason_effect, &[]) {
+                        self.emit_cost_mark();
+                    }
                     emit!(self, |w| {
                         w.u8(c::MSG_PAY_LPCOST as u8).u8(player.id()).u32(paid);
                     });

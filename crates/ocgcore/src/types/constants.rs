@@ -343,8 +343,8 @@ pub const MSG_EFFECT_PROMPT: u64 = 203;
 pub const CHAIN_EFFECT_NONE: u8 = 0xFF;
 /// Fork extension (md, duels with [`DUEL_MD_CHAIN_EFFECT`]): the message that follows pays a cost.
 /// Sent right before a `MSG_CONFIRM_CARDS` shown outside a resolution (the reason the core gives its
-/// `EVENT_CONFIRM` is then `REASON_COST`) and before a `MSG_REMOVE_COUNTER` whose reason has
-/// `REASON_COST`. No body. Upstream: none.
+/// `EVENT_CONFIRM` is then `REASON_COST`), before a `MSG_REMOVE_COUNTER` whose reason has `REASON_COST`
+/// and (md A44) before a `MSG_PAY_LPCOST` that pays for an activation or an upkeep. No body. Upstream: none.
 pub const MSG_COST_MARK: u64 = 204;
 /// Fork extension (md, duels with [`DUEL_MD_CHAIN_EFFECT`]): the card the `MSG_HINT` `HINT_CARD`
 /// just sent is about (the card whose effect applies). `u8` controller, `u8` location, `u32`
@@ -390,6 +390,10 @@ pub const MSG_DECK_ORDERED: u64 = 215;
 /// Fork extension (md A41, duels with [`DUEL_MD_CHAIN_EFFECT`]): an effect changed the result of a die
 /// (`Duel.SetDiceResult`). `u8` its player, `u8` the old result, `u8` the new one. Upstream: none.
 pub const MSG_DIE_CHANGED: u64 = 216;
+/// Fork extension (md A44, duels with [`DUEL_MD_CHAIN_EFFECT`]): the `MSG_LPUPDATE` that follows is a loss of Life
+/// Points by an effect ("you lose 1000 LP", `Duel.MdLoseLP`), not Life Points that become a value. `u8` player, `u32`
+/// what is lost, which may be more than the player has. Upstream: none.
+pub const MSG_LP_LOST: u64 = 217;
 /// An answer to [`MSG_SELECT_FIRST`].
 pub const ASK_BACK: i32 = -1;
 /// An answer to [`MSG_SELECT_FIRST`].

@@ -3402,13 +3402,13 @@ impl Duel {
         }
     }
 
-    /// Whether a reveal of `cards` made outside a chain's resolution by `effect` pays for
+    /// Whether a reveal of `cards` (none: a payment of Life Points) made outside a chain's resolution by `effect` pays for
     /// something: an activated effect runs only its cost and target then, and an upkeep (a
     /// continuous effect at a phase event) pays by showing cards already held. A summon
     /// procedure's reveal is not one (duel.dll records it with reason 5, not the cost's 3),
     /// nor is a phase effect showing the cards it just added, nor any other continuous
     /// effect's reveal (or one with no effect).
-    fn pays_a_cost(&self, effect: Option<crate::ids::EffectId>, cards: &[crate::ids::CardId]) -> bool {
+    pub(crate) fn pays_a_cost(&self, effect: Option<crate::ids::EffectId>, cards: &[crate::ids::CardId]) -> bool {
         use crate::types::constants as c;
         let Some(id) = effect else {
             return false;
@@ -6777,6 +6777,17 @@ impl Duel {
                 .u8(player)
                 .u32(lp.cast_unsigned());
         });
+    }
+
+    /// `Duel.MdLoseLP`: the player loses `amount` Life Points by an effect, down to 0.
+    pub(crate) fn lose_life_points(&mut self, player: u8, amount: i32) {
+        if self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
+            emit!(self, |w| {
+                w.u8(c::MSG_LP_LOST as u8).u8(player).u32(amount.cast_unsigned());
+            });
+        }
+        let left = self.field.players[usize::from(player)].lp.saturating_sub(amount).max(0);
+        self.set_life_points(player, left);
     }
 
     pub(crate) fn turn_id_by_player(&self, player: u8) -> i16 {

@@ -952,7 +952,44 @@ fn first_choice_log(target: &str, answers: &[i32]) -> (Vec<u64>, Duel) {
     (log, d)
 }
 
-/// [`first_choice_log`] with what the script tells (`MSG_ASKER`, `MSG_DECK_ORDERED`, `MSG_DIE_CHANGED`).
+/// Paying to activate is marked as a cost, paying while the effect resolves is not, and Life Points lost by an effect
+/// are told apart from Life Points that become a value (md A44).
+#[test]
+fn life_points_say_why_they_go_down() {
+    let (_, tells, d) = target_run(
+        "Duel.PayLPCost(tp,500)
+         e:SetOperation(function(e,tp)
+             Duel.PayLPCost(tp,300)
+             Duel.MdLoseLP(tp,0)
+             Duel.MdLoseLP(tp,200)
+             Duel.SetLP(tp,400)
+             Duel.MdLoseLP(tp,1000)
+         end)",
+        &[5],
+    );
+    let lp = |kind: u64, n: u32| {
+        let mut m = vec![kind as u8, 0];
+        m.extend(n.to_le_bytes());
+        m
+    };
+    assert!(d.error().is_none(), "{:?}", d.error());
+    assert_eq!(
+        tells,
+        [
+            vec![c::MSG_COST_MARK as u8],
+            lp(c::MSG_PAY_LPCOST, 500),
+            lp(c::MSG_PAY_LPCOST, 300),
+            lp(c::MSG_LP_LOST, 200),
+            lp(c::MSG_LPUPDATE, 7000),
+            lp(c::MSG_LPUPDATE, 400),
+            lp(c::MSG_LP_LOST, 1000),
+            lp(c::MSG_LPUPDATE, 0),
+        ]
+    );
+}
+
+/// [`first_choice_log`] with what the script tells (`MSG_ASKER`, `MSG_DECK_ORDERED`, `MSG_DIE_CHANGED`) and the changes
+/// of Life Points.
 fn target_run(target: &str, answers: &[i32]) -> (Vec<u64>, Vec<Vec<u8>>, Duel) {
     let (log, _, tells, d) = run_ignition("", target, answers, 1);
     (log, tells, d)
@@ -1022,7 +1059,17 @@ fn run_ignition(before: &str, target: &str, answers: &[i32], deck: u32) -> Run {
             if boxed {
                 boxes.push(u64::from_le_bytes(f[3..11].try_into().unwrap()));
             }
-            if [c::MSG_ASKER, c::MSG_DECK_ORDERED, c::MSG_DIE_CHANGED].contains(&kind) {
+            if [
+                c::MSG_ASKER,
+                c::MSG_DECK_ORDERED,
+                c::MSG_DIE_CHANGED,
+                c::MSG_COST_MARK,
+                c::MSG_PAY_LPCOST,
+                c::MSG_LP_LOST,
+                c::MSG_LPUPDATE,
+            ]
+            .contains(&kind)
+            {
                 tells.push(f.to_vec());
             }
             if [
@@ -1078,7 +1125,10 @@ fn a_script_tells_who_asks_and_what_it_changes() {
         let answers: Vec<i32> = std::iter::once(ACTIVATE)
             .chain(answers.iter().copied())
             .collect();
-        target_run(target, &answers).1
+        let life = [c::MSG_COST_MARK, c::MSG_PAY_LPCOST, c::MSG_LPUPDATE];
+        let mut told = target_run(target, &answers).1;
+        told.retain(|m| !life.contains(&u64::from(m[0])));
+        told
     };
     let asker = [c::MSG_ASKER as u8, 1, 0, 0, 0].to_vec();
     for ask in [

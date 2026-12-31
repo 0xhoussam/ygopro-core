@@ -2451,6 +2451,19 @@ fn set_lp(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// Fork extension (md A44): `Duel.MdLoseLP(player, amount)`: the player loses Life Points by an effect. As
+/// `Duel.SetLP(player, Duel.GetLP(player)-amount)`, and says so (`MSG_LP_LOST`). Nothing happens for 0 or less.
+fn md_lose_lp(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(2)?;
+    let p = i8::from_lua(cx, 1)?;
+    let amount = i32::from_lua(cx, 2)?;
+    match u8::try_from(p) {
+        Ok(p @ 0..=1) if amount > 0 => duel(cx)?.lose_life_points(p, amount),
+        _ => {}
+    }
+    Ok(Flow::Return)
+}
+
 /// `Duel.GetTurnPlayer()`.
 fn get_turn_player(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let (tp, _, _) = duel(cx)?.turn_state();
@@ -4598,6 +4611,7 @@ pub fn register(state: &mut State) {
             ("SelectOption", select_option),
             ("MdNoteOption", md_note_option),
             ("MdOptions", md_options),
+            ("MdLoseLP", md_lose_lp),
             ("MdNothing", md_nothing),
             ("MdPickRule", md_pick_rule),
             ("MdShowRule", md_show_rule),

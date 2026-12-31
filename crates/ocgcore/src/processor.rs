@@ -2749,6 +2749,7 @@ impl Duel {
                         .is_empty()
                     || self.core.battle.force_turn_end
                 {
+                    self.phase_skipped(c::PHASE_STANDBY, c::EFFECT_SKIP_SP);
                     self.reset_phase(c::PHASE_STANDBY as u32);
                     self.adjust_all();
                     return Flow::goto(TurnStep::Main1);
@@ -2838,6 +2839,7 @@ impl Duel {
                     .is_empty()
                     || self.core.battle.force_turn_end
                 {
+                    self.phase_skipped(c::PHASE_BATTLE_START, c::EFFECT_SKIP_BP);
                     self.reset_phase(c::PHASE_BATTLE_START as u32);
                     self.reset_phase(c::PHASE_BATTLE_STEP as u32);
                     self.reset_phase(c::PHASE_BATTLE as u32);
@@ -4030,6 +4032,12 @@ impl Duel {
                             .is_empty())
                     || self.core.battle.force_turn_end
                 {
+                    let skip = if phase == c::PHASE_MAIN1 as u32 {
+                        c::EFFECT_SKIP_M1
+                    } else {
+                        c::EFFECT_SKIP_M2
+                    };
+                    self.phase_skipped(u64::from(phase), skip);
                     if self.core.battle.to_bp && self.core.battle.to_ep {
                         self.core.selection.select_options = vec![80, 81];
                         self.proc.emplace(Unit::SelectOption { player: tp });
@@ -4629,6 +4637,20 @@ impl Duel {
         });
         self.proc.awaiting = Some(player);
         Flow::Next
+    }
+
+    /// Fork extension (md A39): `MSG_PHASE_SKIPPED` when an effect with `code` is why the turn
+    /// player does not get `phase`.
+    pub(super) fn phase_skipped(&mut self, phase: u64, code: u64) {
+        let tp = self.infos.turn_player.id();
+        if self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+            && !self.core.battle.force_turn_end
+            && !self.filter_player_effect(tp, code).is_empty()
+        {
+            emit!(self, |w| {
+                w.u8(c::MSG_PHASE_SKIPPED as u8).u8(tp).u16(phase as u16);
+            });
+        }
     }
 
     /// Upstream: `field::process(Processors::PhaseEvent&)`, effect-free: both players pass.

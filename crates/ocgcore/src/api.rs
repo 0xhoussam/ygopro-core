@@ -10300,6 +10300,66 @@ mod tests {
         miri,
         ignore = "creates a Lua state: Miri cannot execute the C Lua library"
     )]
+    fn a_phase_an_effect_skips_is_reported() {
+        struct Data;
+        impl Host for Data {
+            fn card_data(&mut self, code: u32) -> Option<CardData> {
+                Some(CardData {
+                    code,
+                    card_type: c::TYPE_MONSTER as u32,
+                    ..CardData::default()
+                })
+            }
+            fn load_script(&mut self, _: &str) -> Option<Cow<'_, [u8]>> {
+                Some(Cow::Borrowed(b"function c1.initial_effect() end"))
+            }
+        }
+        let skipped = |flags: u64| {
+            let mut b = Duel::builder(Data).seed([1, 2, 3, 4]).flags(flags);
+            for team in [Player::One, Player::Two] {
+                for sequence in 0..5 {
+                    b = b.card(NewCard {
+                        team,
+                        duelist: 0,
+                        code: 1,
+                        controller: team,
+                        location: Location::DECK,
+                        sequence,
+                        position: Position::FACEDOWN_DEFENSE,
+                    });
+                }
+            }
+            let mut d = b.build().unwrap();
+            let script = "Duel.SkipPhase(0, 2, 0x40000200, 1) Duel.SkipPhase(0, 4, 0x40000200, 1)";
+            assert!(d.load_script("=skip", script.as_bytes()));
+            d.start();
+            let mut found = Vec::new();
+            for _ in 0..200 {
+                let status = d.process();
+                let mut raw = d.take_messages();
+                while raw.len() > 4 {
+                    let n = u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]) as usize;
+                    if u64::from(raw[4]) == c::MSG_PHASE_SKIPPED {
+                        found.push(raw[5..4 + n].to_vec());
+                    }
+                    raw.drain(..4 + n);
+                }
+                if status != crate::Status::Continue {
+                    break;
+                }
+            }
+            found
+        };
+        let (standby, main1) = (vec![0, 2, 0], vec![0, 4, 0]);
+        assert_eq!(skipped(c::DUEL_MD_CHAIN_EFFECT), [standby, main1]);
+        assert!(skipped(0).is_empty());
+    }
+
+    #[test]
+    #[cfg_attr(
+        miri,
+        ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+    )]
     fn a_player_effect_carries_the_value_it_shows() {
         struct Data;
         impl Host for Data {

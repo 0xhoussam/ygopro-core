@@ -1386,6 +1386,7 @@ impl Duel {
                     .is_empty()
                     || self.core.battle.force_turn_end
                 {
+                    self.phase_skipped(c::PHASE_BATTLE_START, c::EFFECT_SKIP_BP);
                     emit!(self, |w| {
                         w.u8(c::MSG_NEW_PHASE as u8)
                             .u16(c::PHASE_BATTLE_START as u16);

@@ -364,6 +364,11 @@ pub const MSG_PROMPT_CARD: u64 = 209;
 /// `MSG_SELECT_POSITION` that follows asks. `u8` asked player, `u32` the flag of the `MSG_SELECT_PLACE` after it.
 /// Upstream: none.
 pub const MSG_POSITION_PLACES: u64 = 210;
+/// Fork extension (md A39, duels with [`DUEL_MD_CHAIN_EFFECT`]): an effect made the turn player skip a
+/// Standby, Main or Battle Phase. `u8` turn player, `u16` phase (`PHASE_BATTLE_START` for the Battle
+/// Phase). Not sent for a phase passed over by the end of the turn, nor for a Battle Phase cut short.
+/// Upstream: none.
+pub const MSG_PHASE_SKIPPED: u64 = 211;
 /// Fork extension (md): a filtered search over a hand, Deck or Extra Deck, made by the resolving
 /// link's own effect, found fewer than [`SEARCH_SHORT_BELOW`] cards. Payload: `u8` chain link,
 /// `u8` searching player (the script's `player` argument), `u16` location mask of that player,

@@ -1052,7 +1052,7 @@ steps! {
 
 steps! {
     /// `SpSummonRule`.
-    SpSummonRuleStep { Begin, Choice, Check, Prepare, Materials, Shuffle, Pay, Window, Summoning = 10, Negated, Oath = 15, Summoned, Counter, GroupBegin = 20, GroupLoop, GroupCheck, GroupCost, GroupNext, GroupPick, GroupRun, GroupApply, GroupFinish, Finish }
+    SpSummonRuleStep { Begin, Choice, Check, Prepare, Materials, Shuffle, Pay, Window, Summoning = 10, Negated, Oath = 15, Summoned, Counter, GroupBegin = 20, GroupLoop, GroupCheck, GroupCost, GroupNext, GroupPick, GroupRun, GroupApply, GroupFinish, Finish, Stand, Zone }
 }
 
 steps! {
@@ -1489,6 +1489,8 @@ pub(crate) struct Core {
     pub(crate) place_after: Option<(Player, u32)>,
     /// md A37: the position already picked for the card on its way to the field.
     pub(crate) position_before: Option<u32>,
+    /// md A47: the position and zone picked for the Xyz Monster being summoned, whose materials are not attached yet.
+    pub(crate) xyz_place: Option<(u32, u8)>,
     /// Cards, options and effects a prompt is choosing from, and what it returned.
     pub(crate) selection: Selection,
     /// The Battle Phase: attacker, target, damage and the phase-skip flags.

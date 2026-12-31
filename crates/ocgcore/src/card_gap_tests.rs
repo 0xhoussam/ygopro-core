@@ -1351,7 +1351,7 @@ fn original_run(
 ) -> (Vec<Vec<u8>>, Duel) {
     let mut b = Duel::builder(Spell(spell.into()))
         .seed([1, 2, 3, 4])
-        .flags(c::DUEL_MD_CHAIN_EFFECT);
+        .flags(c::DUEL_MD_CHAIN_EFFECT | c::DUEL_MD_POSITION_FIRST);
     let deck = (0..8).map(|i| (3, Location::DECK, i));
     for (code, location, sequence) in cards.iter().copied().chain(deck) {
         b = b.card(NewCard {
@@ -1398,7 +1398,14 @@ fn original_run(
         match status {
             crate::Status::Continue => {}
             crate::Status::Awaiting if u64::from(last[0]) == c::MSG_SELECT_PLACE => {
-                d.respond(&[0, field::SZONE as u8, 0]);
+                // the first zone, a Monster Zone if the flag leaves it open
+                let monster = last[3] & 1 == 0;
+                let zone = if monster {
+                    c::LOCATION_MZONE
+                } else {
+                    field::SZONE as _
+                };
+                d.respond(&[0, zone as u8, 0]);
             }
             // nothing to respond with
             crate::Status::Awaiting
@@ -1527,4 +1534,35 @@ fn waiting_effects_come_one_by_one_after_the_window() {
     assert_eq!(asked, [12, 11, 13]);
     assert_eq!(used, 31);
     assert_eq!(order[..4], [WAITING, WINDOW, ASK, CHAINING]);
+}
+
+/// An Xyz Monster's position and zone are asked while its materials are on the field (md A47).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn an_xyz_monster_is_placed_before_its_materials_are_attached() {
+    use c::{MSG_MOVE as MOVE, MSG_SELECT_PLACE as PLACE, MSG_SELECT_POSITION as POSITION};
+    let run = |kind: u32| {
+        let script = format!(
+            "local e = Effect.CreateEffect(c0); e:SetType({field}); e:SetCode({proc})
+             e:SetRange({hand}); e:SetValue({kind})
+             e:SetTarget(function() e:SetLabelObject(c1) return true end)
+             e:SetOperation(function() Duel.Overlay(c0, c1) end)
+             c0:RegisterEffect(e)",
+            field = c::EFFECT_TYPE_FIELD,
+            proc = c::EFFECT_SPSUMMON_PROC,
+            hand = c::LOCATION_HAND,
+        );
+        let cards = [(10, Location::HAND, 0), (11, Location::MZONE, 0)];
+        // the Special Summon, then face-up Defense
+        let (log, d) = original_run(&cards, &script, "", &[1, c::POS_FACEUP_DEFENSE as i32]);
+        assert_eq!(u64::from(d.cards[0].position), c::POS_FACEUP_DEFENSE);
+        // the material's zone
+        assert_eq!(d.cards[0].sequence, 0);
+        of_kinds(&log, &[MOVE, POSITION, PLACE])
+    };
+    assert_eq!(run(0x4900_0000), [POSITION, PLACE, MOVE, MOVE]);
+    assert_eq!(run(0x4000_0000), [MOVE, POSITION, PLACE, MOVE]);
 }

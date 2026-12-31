@@ -2648,37 +2648,16 @@ impl Duel {
                     self.set_returns_byte(2, seq);
                     return Flow::Next;
                 }
-                // `EFFECT_OPPO_CHOOSES_SPSUMMON_ZONE`: the opponent picks the zone (each applicable effect hands the choice over again)
-                let summoner = move_player;
-                let mut move_player = move_player;
-                if location_reason == crate::zones::LOCATION_REASON_SUMMON
-                    || location_reason == crate::zones::LOCATION_REASON_SPSUMMON
-                    || location_reason == crate::zones::LOCATION_REASON_SET
-                {
-                    for peff in self.filter_player_effect(
-                        move_player.id(),
-                        c::EFFECT_OPPO_CHOOSES_SPSUMMON_ZONE,
-                    ) {
-                        let d = &self.effects[peff.0 as usize];
-                        if d.flag[0] & crate::chain::eflag::COUNT_LIMIT != 0 && d.count_limit == 0 {
-                            continue;
-                        }
-                        let op = d.operation;
-                        if op != 0 {
-                            let args = [
-                                crate::effects::CArg::Effect(Some(peff)),
-                                crate::effects::CArg::Card(target),
-                                crate::effects::CArg::Int(i64::from(move_player.id())),
-                                crate::effects::CArg::Int(i64::from(location_reason)),
-                            ];
-                            if !self.check_condition_args(op, &args) {
-                                continue;
-                            }
-                        }
-                        self.effect_dec_count(peff, 2);
-                        move_player = Player::from_id(1 - move_player.id()).expect("a player id");
+                // picked while the materials were on the field (md A47)
+                if let Some((position, seq)) = self.core.xyz_place.take() {
+                    if location == MZONE && flag & (1 << seq) == 0 && positions & position != 0 {
+                        self.core.position_before = Some(position);
+                        self.set_returns_byte(2, seq);
+                        return Flow::goto(MoveToFieldStep::Choose);
                     }
                 }
+                let summoner = move_player;
+                let move_player = self.zone_chooser(target, move_player, location_reason);
                 let flag = encode_place_flag(flag, location, move_player == player);
                 let data = &self.cards[target.0 as usize].data;
                 let (code, link) = (data.code, u64::from(data.card_type) & c::TYPE_LINK != 0);
@@ -2972,7 +2951,45 @@ impl Duel {
     }
 
     /// Asks `player` for the zone of `target` (`MoveToField`).
-    fn ask_place(&mut self, player: Player, target: CardId, flag: u32) {
+    /// `EFFECT_OPPO_CHOOSES_SPSUMMON_ZONE`: the opponent picks the zone (each applicable effect hands the choice over
+    /// again).
+    pub(super) fn zone_chooser(
+        &mut self,
+        target: CardId,
+        player: Player,
+        location_reason: u32,
+    ) -> Player {
+        let mut player = player;
+        if location_reason != crate::zones::LOCATION_REASON_SUMMON
+            && location_reason != crate::zones::LOCATION_REASON_SPSUMMON
+            && location_reason != crate::zones::LOCATION_REASON_SET
+        {
+            return player;
+        }
+        for peff in self.filter_player_effect(player.id(), c::EFFECT_OPPO_CHOOSES_SPSUMMON_ZONE) {
+            let d = &self.effects[peff.0 as usize];
+            if d.flag[0] & crate::chain::eflag::COUNT_LIMIT != 0 && d.count_limit == 0 {
+                continue;
+            }
+            let op = d.operation;
+            if op != 0 {
+                let args = [
+                    crate::effects::CArg::Effect(Some(peff)),
+                    crate::effects::CArg::Card(target),
+                    crate::effects::CArg::Int(i64::from(player.id())),
+                    crate::effects::CArg::Int(i64::from(location_reason)),
+                ];
+                if !self.check_condition_args(op, &args) {
+                    continue;
+                }
+            }
+            self.effect_dec_count(peff, 2);
+            player = Player::from_id(1 - player.id()).expect("a player id");
+        }
+        player
+    }
+
+    pub(super) fn ask_place(&mut self, player: Player, target: CardId, flag: u32) {
         let code = self.cards[target.0 as usize].data.code;
         self.md_prompt_card(player, target);
         emit!(self, |w| {

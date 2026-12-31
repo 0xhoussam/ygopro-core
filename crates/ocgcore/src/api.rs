@@ -3048,6 +3048,27 @@ impl Duel {
         r
     }
 
+    /// Counts the Monster Zones as if `cards` had left them, until [`Self::refill`].
+    pub(crate) fn vacate(&mut self, cards: &[CardId]) -> [(u32, [Option<CardId>; 7]); 2] {
+        [0, 1].map(|p: usize| {
+            let side = &mut self.field.players[p];
+            let saved = (side.used_location, side.mzone);
+            for i in 0..side.mzone.len() {
+                if side.mzone[i].is_some_and(|c| cards.contains(&c)) {
+                    side.mzone[i] = None;
+                    side.used_location &= !(1 << i);
+                }
+            }
+            saved
+        })
+    }
+
+    pub(crate) fn refill(&mut self, saved: [(u32, [Option<CardId>; 7]); 2]) {
+        for (side, (used, mzone)) in self.field.players.iter_mut().zip(saved) {
+            (side.used_location, side.mzone) = (used, mzone);
+        }
+    }
+
     pub(crate) fn location_count_fromex(
         &mut self,
         player: u8,
@@ -3408,7 +3429,11 @@ impl Duel {
     /// procedure's reveal is not one (duel.dll records it with reason 5, not the cost's 3),
     /// nor is a phase effect showing the cards it just added, nor any other continuous
     /// effect's reveal (or one with no effect).
-    pub(crate) fn pays_a_cost(&self, effect: Option<crate::ids::EffectId>, cards: &[crate::ids::CardId]) -> bool {
+    pub(crate) fn pays_a_cost(
+        &self,
+        effect: Option<crate::ids::EffectId>,
+        cards: &[crate::ids::CardId],
+    ) -> bool {
         use crate::types::constants as c;
         let Some(id) = effect else {
             return false;
@@ -3463,7 +3488,11 @@ impl Duel {
     /// A script's `Duel.Hint(HINT_CARD, _, code)`: its source is the card of the effect running,
     /// when that card has the hinted code (or alias).
     pub(crate) fn emit_script_hint_source(&mut self, code: u64) {
-        let Some(card) = self.core.reason_effect.and_then(|e| self.effect_get_handler(e)) else {
+        let Some(card) = self
+            .core
+            .reason_effect
+            .and_then(|e| self.effect_get_handler(e))
+        else {
             return;
         };
         let data = &self.cards[card.0 as usize].data;
@@ -6783,10 +6812,15 @@ impl Duel {
     pub(crate) fn lose_life_points(&mut self, player: u8, amount: i32) {
         if self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
             emit!(self, |w| {
-                w.u8(c::MSG_LP_LOST as u8).u8(player).u32(amount.cast_unsigned());
+                w.u8(c::MSG_LP_LOST as u8)
+                    .u8(player)
+                    .u32(amount.cast_unsigned());
             });
         }
-        let left = self.field.players[usize::from(player)].lp.saturating_sub(amount).max(0);
+        let left = self.field.players[usize::from(player)]
+            .lp
+            .saturating_sub(amount)
+            .max(0);
         self.set_life_points(player, left);
     }
 
@@ -7505,10 +7539,22 @@ impl Duel {
 
     /// Whether a lock of the field that is not the card's own stops `activation`: an `EFFECT_CANNOT_TRIGGER`
     /// that reaches `card`, or an `EFFECT_CANNOT_ACTIVATE` on its controller.
-    fn md_locked_by_the_field(&mut self, card: CardId, activation: crate::ids::EffectId, player: u8) -> bool {
+    fn md_locked_by_the_field(
+        &mut self,
+        card: CardId,
+        activation: crate::ids::EffectId,
+        player: u8,
+    ) -> bool {
         use crate::types::constants as c;
-        let other = |d: &Duel, e| d.effect_get_owner(e) != Some(card) && d.effect_get_handler(e) != Some(card);
-        for e in self.field.effects.aura.range(c::EFFECT_CANNOT_TRIGGER as u32) {
+        let other = |d: &Duel, e| {
+            d.effect_get_owner(e) != Some(card) && d.effect_get_handler(e) != Some(card)
+        };
+        for e in self
+            .field
+            .effects
+            .aura
+            .range(c::EFFECT_CANNOT_TRIGGER as u32)
+        {
             if !self.eflag(e, crate::effect_logic::flag::PLAYER_TARGET)
                 && other(self, e)
                 && self.effect_is_target(e, card)
@@ -7547,7 +7593,11 @@ impl Duel {
         closed &= 0xff7f_ff7f;
         let (loc, up, status) = {
             let k = &self.cards[id.0 as usize];
-            (k.location, u64::from(k.position) & c::POS_FACEUP != 0, u64::from(k.status))
+            (
+                k.location,
+                u64::from(k.position) & c::POS_FACEUP != 0,
+                u64::from(k.status),
+            )
         };
         let mut sealed = false;
         let mut public = false;
@@ -7593,7 +7643,9 @@ impl Duel {
             ] {
                 for e in self.filter_effect(id, code as u32) {
                     let kind = self.effects[e.0 as usize].kind;
-                    if kind & c::EFFECT_TYPE_FIELD as u16 == 0 || kind & c::EFFECT_TYPE_EQUIP as u16 != 0 {
+                    if kind & c::EFFECT_TYPE_FIELD as u16 == 0
+                        || kind & c::EFFECT_TYPE_EQUIP as u16 != 0
+                    {
                         continue;
                     }
                     let Some(h) = self.effect_get_handler(e) else {
@@ -7614,7 +7666,8 @@ impl Duel {
                 }
             }
         }
-        let sealed = u8::from(sealed) * crate::card::MD_SEALED | u8::from(public) * crate::card::MD_SEALED_PUBLIC;
+        let sealed = u8::from(sealed) * crate::card::MD_SEALED
+            | u8::from(public) * crate::card::MD_SEALED_PUBLIC;
         (closed, sealed, sources)
     }
 
@@ -7824,7 +7877,10 @@ impl Duel {
             (
                 closed,
                 sealed,
-                &sources.iter().map(|t| &self.cards[t.0 as usize]).collect::<Vec<_>>(),
+                &sources
+                    .iter()
+                    .map(|t| &self.cards[t.0 as usize])
+                    .collect::<Vec<_>>(),
             ),
             &self.cards[id.0 as usize]
                 .xyz_materials

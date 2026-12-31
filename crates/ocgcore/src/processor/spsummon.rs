@@ -926,6 +926,14 @@ impl Duel {
     }
 }
 
+/// What a Special Summon procedure says of the summon.
+struct ProcedurePlace {
+    targetplayer: u8,
+    positions: u32,
+    sumtype: u32,
+    zone: u32,
+}
+
 const SUMMON_TYPE_SYNCHRO: i32 = 0x4600_0000;
 const SUMMON_TYPE_XYZ: i32 = 0x4900_0000;
 const SUMMON_TYPE_LINK: i32 = 0x4c00_0000;
@@ -1120,6 +1128,96 @@ impl Duel {
         out
     }
 
+    /// Where the procedure `proc` puts `target`, and how.
+    fn procedure_place(&mut self, target: CardId, proc: EffectId, sumplayer: u8) -> ProcedurePlace {
+        let d = &self.effects[proc.0 as usize];
+        let (mut targetplayer, mut positions) = (sumplayer, c::POS_FACEUP as u32);
+        if d.flag[0] & crate::effect_logic::flag::SPSUM_PARAM != 0 {
+            positions = u32::from(d.s_range);
+            targetplayer = if d.o_range == 0 {
+                sumplayer
+            } else {
+                1 - sumplayer
+            };
+        }
+        if positions == 0 {
+            positions = c::POS_FACEUP_ATTACK as u32;
+        }
+        let retval = self.effect_get_values(proc, Some(target), &[]);
+        ProcedurePlace {
+            targetplayer,
+            positions,
+            sumtype: (retval.first().map_or(0, |&v| v as u32) & 0x0f00_ffff) | SUMMON_TYPE_SPECIAL,
+            zone: retval.get(1).map_or(0xff, |&v| v as u32),
+        }
+    }
+
+    /// The positions `proc` can put `target` in, with the effects that force one.
+    fn procedure_positions(&mut self, target: CardId, proc: EffectId, sumplayer: u8) -> u32 {
+        let ProcedurePlace {
+            targetplayer,
+            mut positions,
+            sumtype,
+            ..
+        } = self.procedure_place(target, proc, sumplayer);
+        for eff in self.filter_player_effect(sumplayer, c::EFFECT_FORCE_SPSUMMON_POSITION) {
+            let ftarget = self.effects[eff.0 as usize].target;
+            if ftarget != 0 {
+                let args = [
+                    CArg::Effect(Some(eff)),
+                    CArg::Card(target),
+                    CArg::Int(i64::from(sumplayer)),
+                    CArg::Int(i64::from(sumtype)),
+                    CArg::Int(i64::from(positions)),
+                    CArg::Int(i64::from(targetplayer)),
+                    CArg::Effect(Some(proc)),
+                ];
+                if !self.check_condition_args(ftarget, &args) {
+                    continue;
+                }
+            }
+            positions &= self.effect_get_value(eff, None, &[]) as u32;
+        }
+        positions
+    }
+
+    /// Fork (md A47, `DUEL_MD_POSITION_FIRST`): the original asks the position and the zone of an Xyz Monster while its
+    /// materials are still on the field, and attaches them then. Not when the materials leave no zone.
+    fn is_xyz_placed_first(&mut self, target: CardId, proc: EffectId, player: Player) -> bool {
+        const XYZ: u32 = SUMMON_TYPE_XYZ as u32;
+        self.field.is_flag(c::DUEL_MD_POSITION_FIRST)
+            && self.procedure_place(target, proc, player.id()).sumtype & XYZ == XYZ
+            && self.xyz_zones(target, proc, player).0 > 0
+    }
+
+    /// How many zones the Xyz Monster `target` can go to, and their place flag for `chooser`, as if its materials had left. The
+    /// procedure's target function kept them as its label object.
+    fn xyz_zones(&mut self, target: CardId, proc: EffectId, chooser: Player) -> (i32, u32) {
+        use crate::script::lua::{ObjKind, ObjRef};
+        let materials: Vec<CardId> = match self.effect_get_label_object(proc) {
+            Some(ObjRef::Live(ObjKind::Card, card)) => vec![CardId(card)],
+            Some(ObjRef::Live(ObjKind::Group, g)) => self.groups[g as usize].container.clone(),
+            _ => Vec::new(),
+        };
+        let summoner = self.cards[target.0 as usize].controller.unwrap_or(chooser);
+        let place = self.procedure_place(target, proc, summoner.id());
+        let side = Player::from_id(place.targetplayer).expect("a target player is 0 or 1");
+        let mzone = c::LOCATION_MZONE as u8;
+        let left = self.vacate(&materials);
+        let (count, taken) = self.place_zone_count(
+            target,
+            summoner,
+            side,
+            mzone,
+            place.zone,
+            crate::zones::LOCATION_REASON_SPSUMMON,
+            true,
+        );
+        self.refill(left);
+        let flag = crate::processor::ops::encode_place_flag(taken, mzone, chooser == side);
+        (count, flag)
+    }
+
     /// Upstream: `field::process(Processors::SpSummonRule&)`, without the `EFFECT_SPSUMMON_PROC_G` steps.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn sp_summon_rule(
@@ -1196,7 +1294,40 @@ impl Duel {
                     return Flow::Done;
                 }
                 self.run_spsummon_cost_operations(target, sumplayer);
+                self.core.xyz_place = None;
+                let proc = proc_effect.expect("a procedure was chosen");
+                if self.is_xyz_placed_first(target, proc, sp) {
+                    let positions = self.procedure_positions(target, proc, sumplayer);
+                    let (_, flag) = self.xyz_zones(target, proc, sp);
+                    if (positions & 0xf).count_ones() > 1 {
+                        self.md_prompt_card(sp, target);
+                        emit!(self, |w| {
+                            w.u8(c::MSG_POSITION_PLACES as u8).u8(sumplayer).u32(flag);
+                        });
+                        self.proc.emplace(Unit::SelectPosition {
+                            player: sp,
+                            code: self.cards[target.0 as usize].data.code,
+                            positions,
+                        });
+                    } else {
+                        self.set_returns_i32(positions as i32);
+                    }
+                    return Flow::goto(SpSummonRuleStep::Stand);
+                }
                 Flow::Next
+            }
+            SpSummonRuleStep::Stand => {
+                let proc = proc_effect.expect("a procedure was chosen");
+                self.core.xyz_place = Some((self.returns_i32() as u32, 0));
+                let chooser = self.zone_chooser(target, sp, crate::zones::LOCATION_REASON_SPSUMMON);
+                let (_, flag) = self.xyz_zones(target, proc, chooser);
+                self.ask_place(chooser, target, flag);
+                Flow::goto(SpSummonRuleStep::Zone)
+            }
+            SpSummonRuleStep::Zone => {
+                let seq = self.returns_byte(2);
+                self.core.xyz_place = self.core.xyz_place.map(|p| (p.0, seq));
+                Flow::goto(SpSummonRuleStep::Prepare)
             }
             SpSummonRuleStep::Prepare => {
                 let proc = proc_effect.expect("a procedure was chosen");
@@ -1220,23 +1351,12 @@ impl Duel {
                 self.core.selection.must_use_mats = None;
                 self.core.selection.only_use_mats = None;
                 let proc = proc_effect.expect("a procedure was chosen");
-                let d = &self.effects[proc.0 as usize];
-                let (mut targetplayer, mut positions) = (sumplayer, c::POS_FACEUP as u32);
-                if d.flag[0] & crate::effect_logic::flag::SPSUM_PARAM != 0 {
-                    positions = u32::from(d.s_range);
-                    targetplayer = if d.o_range == 0 {
-                        sumplayer
-                    } else {
-                        1 - sumplayer
-                    };
-                }
-                if positions == 0 {
-                    positions = c::POS_FACEUP_ATTACK as u32;
-                }
-                let retval = self.effect_get_values(proc, Some(target), &[]);
-                let sumtype =
-                    (retval.first().map_or(0, |&v| v as u32) & 0x0f00_ffff) | SUMMON_TYPE_SPECIAL;
-                let zone = retval.get(1).map_or(0xff, |&v| v as u32);
+                let ProcedurePlace {
+                    targetplayer,
+                    sumtype,
+                    zone,
+                    ..
+                } = self.procedure_place(target, proc, sumplayer);
                 {
                     let k = &mut self.cards[target.0 as usize];
                     k.summon_type = sumtype;
@@ -1245,24 +1365,7 @@ impl Duel {
                     k.summon_sequence = k.sequence;
                 }
                 self.card_enable_field_effect(target, false);
-                for eff in self.filter_player_effect(sumplayer, c::EFFECT_FORCE_SPSUMMON_POSITION) {
-                    let ftarget = self.effects[eff.0 as usize].target;
-                    if ftarget != 0 {
-                        let args = [
-                            CArg::Effect(Some(eff)),
-                            CArg::Card(target),
-                            CArg::Int(i64::from(sumplayer)),
-                            CArg::Int(i64::from(sumtype)),
-                            CArg::Int(i64::from(positions)),
-                            CArg::Int(i64::from(targetplayer)),
-                            CArg::Effect(Some(proc)),
-                        ];
-                        if !self.check_condition_args(ftarget, &args) {
-                            continue;
-                        }
-                    }
-                    positions &= self.effect_get_value(eff, None, &[]) as u32;
-                }
+                let positions = self.procedure_positions(target, proc, sumplayer);
                 self.move_to_field_spsummon(
                     target,
                     sp,

@@ -1712,6 +1712,7 @@ fn set_dice_result(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     for i in 1..=passed {
         v.push(u8::from_lua(cx, i)?);
     }
+    duel(cx)?.tell_dice_changed(&v);
     duel(cx)?.set_dice_results(v);
     Ok(Flow::Return)
 }
@@ -1731,6 +1732,7 @@ fn sort_deck_native(cx: &mut Cx<'_>, bottom: bool) -> Result<Flow, ScriptError> 
     if sort_player > 1 || target_player > 1 || !(1..=64).contains(&count) {
         return Ok(Flow::Return);
     }
+    duel(cx)?.tell_asker();
     duel(cx)?.script_sort_deck(sort_player, target_player, count, bottom);
     Ok(Flow::Yield)
 }
@@ -2196,6 +2198,7 @@ fn announce_number(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         options.push(u64::from_lua(cx, -1)?);
         Ok(())
     })?;
+    duel(cx)?.tell_asker();
     duel(cx)?.start_announce_number(player, options);
     Ok(Flow::YieldThen(announce_number_done))
 }
@@ -2235,6 +2238,7 @@ fn announce_number_range(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     if options.is_empty() {
         return Ok(Flow::Return);
     }
+    duel(cx)?.tell_asker();
     duel(cx)?.start_announce_number(player, options);
     Ok(Flow::YieldThen(announce_number_done))
 }
@@ -2264,6 +2268,7 @@ fn announce_coin(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
     let player = u8::from_lua(cx, 1)?;
     let desc = <Option<u64>>::from_lua(cx, 2)?.unwrap_or(552);
+    duel(cx)?.tell_asker();
     duel(cx)?.emit_hint(crate::types::constants::HINT_SELECTMSG as u8, player, desc);
     duel(cx)?.start_select_option(player, vec![60, 61]);
     Ok(Flow::YieldThen(announce_coin_done))
@@ -3715,6 +3720,7 @@ fn select_option(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
             "the first choice is all a read-only run is for",
         ));
     }
+    duel(cx)?.tell_asker();
     if duel(cx)?.take_first_answer(player, &options) {
         return select_option_done(cx);
     }

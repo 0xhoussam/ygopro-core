@@ -4203,6 +4203,7 @@ impl Duel {
             target_player: tp,
             count,
             bottom,
+            asker: self.asking_code(),
         });
     }
 

@@ -948,6 +948,12 @@ fn a_lock_on_every_set_card_is_told_to_both_players() {
 /// The prompts and link announcements of one Main Phase in which player 1 has an Ignition Effect with the target
 /// function body `target`; `answers` answers them in turn.
 fn first_choice_log(target: &str, answers: &[i32]) -> (Vec<u64>, Duel) {
+    let (log, _, d) = target_run(target, answers);
+    (log, d)
+}
+
+/// [`first_choice_log`] with what the script tells (`MSG_ASKER`, `MSG_DECK_ORDERED`, `MSG_DIE_CHANGED`).
+fn target_run(target: &str, answers: &[i32]) -> (Vec<u64>, Vec<Vec<u8>>, Duel) {
     let mut d = Duel::builder(Data)
         .seed([1, 2, 3, 4])
         .flags(c::DUEL_MD_CHAIN_EFFECT)
@@ -988,13 +994,16 @@ fn first_choice_log(target: &str, answers: &[i32]) -> (Vec<u64>, Duel) {
     );
     assert!(d.load_script("=t", src.as_bytes()), "{:?}", d.error());
     d.start();
-    let (mut log, mut answers) = (Vec::new(), answers.iter());
+    let (mut log, mut tells, mut answers) = (Vec::new(), Vec::new(), answers.iter());
     for _ in 0..300 {
         let status = d.process();
         let mut asked = 0;
         for f in crate::wire::frames(&d.take_messages()).unwrap() {
             let kind = u64::from(f[0]);
             asked = kind;
+            if [c::MSG_ASKER, c::MSG_DECK_ORDERED, c::MSG_DIE_CHANGED].contains(&kind) {
+                tells.push(f.to_vec());
+            }
             if [
                 c::MSG_RETRY,
                 c::MSG_SELECT_IDLECMD,
@@ -1032,7 +1041,49 @@ fn first_choice_log(target: &str, answers: &[i32]) -> (Vec<u64>, Duel) {
         }
     }
     assert_eq!(d.error(), None);
-    (log, d)
+    (log, tells, d)
+}
+
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_script_tells_who_asks_and_what_it_changes() {
+    const ACTIVATE: i32 = 5;
+    let tells = |target: &str, answers: &[i32]| -> Vec<Vec<u8>> {
+        let answers: Vec<i32> = std::iter::once(ACTIVATE)
+            .chain(answers.iter().copied())
+            .collect();
+        target_run(target, &answers).1
+    };
+    let asker = [c::MSG_ASKER as u8, 1, 0, 0, 0].to_vec();
+    for ask in [
+        "Duel.SelectOption(tp,10,30)",
+        "Duel.AnnounceNumber(tp,1,2)",
+        "Duel.AnnounceLevel(tp,1,2)",
+        "Duel.AnnounceCoin(tp)",
+    ] {
+        let paid = format!("Duel.PayLPCost(tp,100) {ask}");
+        assert_eq!(tells(&paid, &[0]), [asker.clone()], "{ask}");
+    }
+    // An answer given before the activation is told where the script asks.
+    let first = "Duel.MdOptions(10,20|1<<62,30) Duel.SelectOption(tp,10,30)";
+    assert_eq!(tells(first, &[0]), [asker.clone()]);
+    // One card has no order.
+    let ordered = [c::MSG_DECK_ORDERED as u8, 0, 1, 0, 0, 0].to_vec();
+    let deck = "for i=1,2 do Debug.AddCard(3,0,0,0x1,0,0x8) end ";
+    let sort = |n: u8| format!("{deck} Duel.SortDecktop(tp,tp,{n})");
+    assert_eq!(tells(&sort(1), &[-1]), [asker.clone()]);
+    assert_eq!(tells(&sort(3), &[-1]), [asker, ordered]);
+    // A die: only a changed one.
+    let die = |new: &str| format!("local d=Duel.TossDice(tp,1) Duel.SetDiceResult({new})");
+    assert!(tells(&die("d"), &[]).is_empty());
+    let [changed] = &tells(&die("d%6+1"), &[])[..] else {
+        panic!("one die changed");
+    };
+    assert_eq!(changed[..2], [c::MSG_DIE_CHANGED as u8, 0]);
+    assert_eq!(changed[3], changed[2] % 6 + 1);
 }
 
 #[test]

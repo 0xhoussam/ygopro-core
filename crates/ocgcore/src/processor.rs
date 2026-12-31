@@ -55,6 +55,7 @@ mod cards;
 mod control;
 mod destroy;
 mod first_choice;
+mod tells;
 mod hand_place;
 use first_choice::FirstAnswer;
 mod last_chance;
@@ -292,6 +293,8 @@ pub(crate) enum Unit {
         target_player: Player,
         count: u16,
         bottom: bool,
+        /// The card whose effect it is ([`Duel::asking_code`]).
+        asker: u32,
     },
     FlipSummon {
         player: Player,
@@ -2058,13 +2061,19 @@ impl Duel {
                 target_player,
                 count,
                 bottom,
-            } => self.sort_deck(
-                *sort_player,
-                *target_player,
-                *count,
-                *bottom,
-                Stage::at(step),
-            ),
+                asker,
+            } => {
+                let stage = Stage::at(step);
+                let settled = matches!(stage, Stage::Settle);
+                let flow = self.sort_deck(*sort_player, *target_player, *count, *bottom, stage);
+                if settled && !*bottom {
+                    let deck = &self.field.players[usize::from(target_player.id())].main;
+                    if usize::from(*count).min(deck.len()) > 1 {
+                        self.tell_deck_ordered(sort_player.id(), *asker);
+                    }
+                }
+                flow
+            }
             Unit::SelectYesNo {
                 player,
                 description,

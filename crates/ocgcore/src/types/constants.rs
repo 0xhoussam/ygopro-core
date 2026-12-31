@@ -380,6 +380,16 @@ pub const MSG_SELECT_FIRST: u64 = 212;
 /// its entries has effects of the same class the prompt does not offer. `u32` count, then per such effect: `u32` the
 /// first entry of that card and class, `u8` ordinal (as [`MSG_CHAIN_EFFECT`]), `u64` description. Upstream: none.
 pub const MSG_EFFECTS_CLOSED: u64 = 213;
+/// Fork extension (md A41, duels with [`DUEL_MD_CHAIN_EFFECT`]): the script is about to ask for an option, a number or a
+/// coin, or to have the top of a Deck put in order. `u32` the original code of the card whose effect asks, 0 for none.
+/// Upstream: none.
+pub const MSG_ASKER: u64 = 214;
+/// Fork extension (md A41, duels with [`DUEL_MD_CHAIN_EFFECT`]): a player put more than one card on the top of a Deck in
+/// order (`Duel.SortDecktop`). `u8` that player, `u32` the original code of the card whose effect it was. Upstream: none.
+pub const MSG_DECK_ORDERED: u64 = 215;
+/// Fork extension (md A41, duels with [`DUEL_MD_CHAIN_EFFECT`]): an effect changed the result of a die
+/// (`Duel.SetDiceResult`). `u8` its player, `u8` the old result, `u8` the new one. Upstream: none.
+pub const MSG_DIE_CHANGED: u64 = 216;
 /// An answer to [`MSG_SELECT_FIRST`].
 pub const ASK_BACK: i32 = -1;
 /// An answer to [`MSG_SELECT_FIRST`].

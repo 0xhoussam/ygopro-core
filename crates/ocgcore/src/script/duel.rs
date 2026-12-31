@@ -1293,6 +1293,7 @@ fn register_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     if duel(cx)?.effect_mut(effect).is_none() {
         return Err(ScriptError::new("Attempting to access deleted object."));
     }
+    duel(cx)?.show_by_rule(effect);
     duel(cx)?
         .register_global_effect(effect, player)
         .map_err(ScriptError::new)?;
@@ -3540,6 +3541,8 @@ fn select_matching_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 fn select_matching_card_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let (canceled, list) = duel(cx)?.return_cards();
     let hint = std::mem::take(&mut duel(cx)?.core.picks.hint);
+    let picked = list.iter().min().copied().filter(|_| !canceled);
+    duel(cx)?.core.shown.picked = picked;
     if canceled && cancelable_arg(cx) {
         cx.push_nil();
         return Ok(Flow::Return);
@@ -3608,6 +3611,40 @@ fn md_pick_rule(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     };
     let code = u32::from_lua(cx, 1)?;
     duel(cx)?.md_pick_rule(code, rule);
+    Ok(Flow::Return)
+}
+
+/// Fork extension (md A43): `Duel.MdShowRule(code, kind, source, words)`: an effect that card `code` registers for a player
+/// shows a value of `kind` (`Effect.MdShow`). `source`: `L` the effect's label, `M` its second one, `D` one less than the
+/// label, `V` its value, `P` the link's parameter, `E` the label of the effect resolving, `R` the card it answers, `S` the
+/// card picked last. `words`: `value:shown` pairs, separated by commas, or nothing for the value itself.
+fn md_show_rule(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    use crate::processor::{ShowRule, Source};
+    cx.check_count(4)?;
+    let source = match cx.display_string(3).unwrap_or_default().as_str() {
+        "L" => Source::Label,
+        "M" => Source::SecondLabel,
+        "D" => Source::LabelLess,
+        "V" => Source::Value,
+        "P" => Source::Param,
+        "E" => Source::LinkLabel,
+        "R" => Source::Answered,
+        "S" => Source::Picked,
+        _ => return Err(ScriptError::new("unknown place of a shown value")),
+    };
+    let words = cx.display_string(4).unwrap_or_default();
+    let words = words
+        .split(',')
+        .filter_map(|w| w.split_once(':'))
+        .filter_map(|(v, s)| Some((v.parse().ok()?, s.parse().ok()?)))
+        .collect();
+    let rule = ShowRule {
+        kind: u8::from_lua(cx, 2)?,
+        source,
+        words,
+    };
+    let code = u32::from_lua(cx, 1)?;
+    duel(cx)?.md_show_rule(code, rule);
     Ok(Flow::Return)
 }
 
@@ -4563,6 +4600,7 @@ pub fn register(state: &mut State) {
             ("MdOptions", md_options),
             ("MdNothing", md_nothing),
             ("MdPickRule", md_pick_rule),
+            ("MdShowRule", md_show_rule),
             ("DiscardHand", discard_hand),
             ("Recover", recover),
             ("IsAbleToEnterBP", is_able_to_enter_bp),

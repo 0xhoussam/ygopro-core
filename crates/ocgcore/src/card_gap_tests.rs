@@ -1213,3 +1213,58 @@ fn a_pick_that_finds_nothing_is_said() {
     assert_eq!(short(&rule(1, "each"), &two), 1);
     assert_eq!(short(&rule(1, "cards"), &two), 0);
 }
+
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_player_effect_shows_what_its_cards_rule_names() {
+    const ACTIVATE: i32 = 5;
+    let shown = |rule: &str, target: &str, operation: &str| -> Vec<Option<(u8, u64)>> {
+        let target = format!(
+            "{target} e:SetOperation(function(e,tp)
+                 local function left(set)
+                     local x=Effect.CreateEffect(e:GetHandler()); x:SetType({field}); x:SetProperty(0x800)
+                     x:SetCode(22); x:SetTargetRange(1,0); x:SetReset(0x40000200); set(x)
+                     Duel.RegisterEffect(x,tp)
+                 end
+                 {operation}
+             end)",
+            field = c::EFFECT_TYPE_FIELD
+        );
+        let (_, _, mut d) = option_run(&format!("Duel.MdShowRule(1,{rule})"), &target, &[ACTIVATE]);
+        d.query_player_effects().iter().map(|e| e.shown).collect()
+    };
+    let one = |rule: &str, target: &str, operation: &str| {
+        let list = shown(rule, target, operation);
+        assert_eq!(list.len(), 1, "{rule}: {list:?}");
+        list[0]
+    };
+    let labels = "left(function(x) x:SetLabel(6,8) x:SetValue(12) end)";
+    let plain = "left(function(x) end)";
+    assert_eq!(one("4,'L',''", "", labels), Some((4, 6)));
+    assert_eq!(one("4,'M',''", "", labels), Some((4, 8)));
+    assert_eq!(one("4,'D',''", "", labels), Some((4, 5)));
+    assert_eq!(one("2,'V',''", "", labels), Some((2, 12)));
+    assert_eq!(
+        one("3,'P',''", "Duel.SetTargetParam(9)", plain),
+        Some((3, 9))
+    );
+    assert_eq!(one("1,'E',''", "e:SetLabel(3)", plain), Some((1, 3)));
+    // Nothing answered, nothing declared.
+    assert_eq!(one("3,'R',''", "", plain), None);
+    assert_eq!(one("4,'L',''", "", plain), None);
+    // The word for a choice, also for the first one, 0.
+    assert_eq!(
+        one("6,'E','0:440,1:441'", "e:SetLabel(0)", plain),
+        Some((6, 440))
+    );
+    assert_eq!(one("6,'E','0:440,1:441'", "e:SetLabel(7)", plain), None);
+    // A resolution shows one value, whichever effect it leaves.
+    let two = format!("{labels} left(function(x) x:SetLabel(7) end)");
+    let list = shown("4,'L',''", "", &two);
+    assert!(list.iter().all(|&s| s == Some((4, 6))), "{list:?}");
+    // No card was picked.
+    assert_eq!(one("3,'S',''", "", plain), None);
+}

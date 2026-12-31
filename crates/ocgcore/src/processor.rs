@@ -57,6 +57,8 @@ mod destroy;
 mod first_choice;
 mod nothing;
 pub(crate) use nothing::{Counting, PickRule};
+mod shown;
+pub(crate) use shown::{ShowRule, Source};
 mod tells;
 mod hand_place;
 use first_choice::FirstAnswer;
@@ -1491,6 +1493,8 @@ pub(crate) struct Core {
     pub(crate) first: first_choice::FirstChoice,
     /// Fork extension (md A42): picks that find no card.
     pub(crate) picks: nothing::Picks,
+    /// Fork extension (md A43): what effects on a player show.
+    pub(crate) shown: shown::Shown,
     /// Trigger collection: pending trigger and quick effects by priority.
     pub(crate) triggers: TriggerState,
     /// Per-turn and per-duel counters (effect use counts, activity, custom counters, copy resets).

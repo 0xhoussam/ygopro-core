@@ -360,6 +360,10 @@ pub const MSG_HAND_LOOK: u64 = 207;
 /// at most its code, which its copies share). `u8` asked player, then the card's location as
 /// `get_info_location` writes it. Upstream: none.
 pub const MSG_PROMPT_CARD: u64 = 209;
+/// Fork extension (md A37, duels with [`DUEL_MD_POSITION_FIRST`]): the zones open to the card whose position the
+/// `MSG_SELECT_POSITION` that follows asks. `u8` asked player, `u32` the flag of the `MSG_SELECT_PLACE` after it.
+/// Upstream: none.
+pub const MSG_POSITION_PLACES: u64 = 210;
 /// Fork extension (md): a filtered search over a hand, Deck or Extra Deck, made by the resolving
 /// link's own effect, found fewer than [`SEARCH_SHORT_BELOW`] cards. Payload: `u8` chain link,
 /// `u8` searching player (the script's `player` argument), `u16` location mask of that player,
@@ -499,6 +503,9 @@ pub const DUEL_MD_PHASE_STAY: u64 = 1 << 61;
 /// Its `MSG_SELECT_YESNO` descriptions (no system string has them).
 pub const DESC_MD_STAY_MAIN: u64 = (1 << 62) + 66;
 pub const DESC_MD_STAY_BATTLE: u64 = (1 << 62) + 96;
+/// Fork extension (md A37): a monster with a choice of both is asked its battle position before its zone,
+/// with [`MSG_POSITION_PLACES`] before that prompt.
+pub const DUEL_MD_POSITION_FIRST: u64 = 1 << 60;
 pub const DUEL_MODE_SPEED: u64 = (DUEL_3_COLUMNS_FIELD
     | DUEL_NO_MAIN_PHASE_2
     | DUEL_TRAP_MONSTERS_NOT_USE_ZONE

@@ -926,8 +926,8 @@ steps! {
 }
 
 steps! {
-    /// `MoveToField`: pick the zone, place the card.
-    MoveToFieldStep { Begin, Choose, Place, Fail = 4, Succeed }
+    /// `MoveToField`: pick the zone, place the card. `Zone`: md A37, the zone after the position.
+    MoveToFieldStep { Begin, Choose, Place, Zone = 6, Fail = 4, Succeed }
 }
 
 steps! {
@@ -1465,6 +1465,10 @@ pub(crate) struct AdjustState {
 /// The parts of `processor` the supported units read, grouped by what they belong to. Upstream: `field::core`.
 #[derive(Debug, Default)]
 pub(crate) struct Core {
+    /// md A37 (`DUEL_MD_POSITION_FIRST`): who picks the zone and its flag, while the position is asked.
+    pub(crate) place_after: Option<(Player, u32)>,
+    /// md A37: the position already picked for the card on its way to the field.
+    pub(crate) position_before: Option<u32>,
     /// Cards, options and effects a prompt is choosing from, and what it returned.
     pub(crate) selection: Selection,
     /// The Battle Phase: attacker, target, damage and the phase-skip flags.

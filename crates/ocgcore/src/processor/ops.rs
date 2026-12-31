@@ -2649,6 +2649,7 @@ impl Duel {
                     return Flow::Next;
                 }
                 // `EFFECT_OPPO_CHOOSES_SPSUMMON_ZONE`: the opponent picks the zone (each applicable effect hands the choice over again)
+                let summoner = move_player;
                 let mut move_player = move_player;
                 if location_reason == crate::zones::LOCATION_REASON_SUMMON
                     || location_reason == crate::zones::LOCATION_REASON_SPSUMMON
@@ -2679,21 +2680,39 @@ impl Duel {
                     }
                 }
                 let flag = encode_place_flag(flag, location, move_player == player);
-                let code = self.cards[target.0 as usize].data.code;
-                self.md_prompt_card(move_player, target);
-                emit!(self, |w| {
-                    w.u8(c::MSG_HINT as u8)
-                        .u8(c::HINT_SELECTMSG as u8)
-                        .u8(move_player.id())
-                        .u64(u64::from(code));
-                });
-                self.proc.emplace(Unit::SelectPlace {
-                    player: move_player,
-                    flag,
-                    count: 1,
-                    disable_field: false,
-                });
+                let data = &self.cards[target.0 as usize].data;
+                let (code, link) = (data.code, u64::from(data.card_type) & c::TYPE_LINK != 0);
+                if self.field.is_flag(c::DUEL_MD_POSITION_FIRST)
+                    && location == MZONE
+                    && !link
+                    && (positions & 0xf).count_ones() > 1
+                {
+                    self.core.place_after = Some((move_player, flag));
+                    self.md_prompt_card(summoner, target);
+                    emit!(self, |w| {
+                        w.u8(c::MSG_POSITION_PLACES as u8)
+                            .u8(summoner.id())
+                            .u32(flag);
+                    });
+                    self.proc.emplace(Unit::SelectPosition {
+                        player: summoner,
+                        code,
+                        positions,
+                    });
+                    return Flow::goto(MoveToFieldStep::Zone);
+                }
+                self.ask_place(move_player, target, flag);
                 Flow::Next
+            }
+            MoveToFieldStep::Zone => {
+                self.core.position_before = Some(self.returns_i32() as u32);
+                let (chooser, flag) = self
+                    .core
+                    .place_after
+                    .take()
+                    .expect("set before the position was asked");
+                self.ask_place(chooser, target, flag);
+                Flow::goto(MoveToFieldStep::Choose)
             }
             MoveToFieldStep::Choose => {
                 let mut seq = u32::from(self.returns_byte(2));
@@ -2747,6 +2766,10 @@ impl Duel {
                     && u64::from(card.data.card_type) & c::TYPE_MONSTER != 0
                 {
                     self.set_returns_i32(c::POS_FACEUP_ATTACK as i32);
+                    return Flow::Next;
+                }
+                if let Some(position) = self.core.position_before.take() {
+                    self.set_returns_i32(position as i32);
                     return Flow::Next;
                 }
                 let code = card.data.code;
@@ -2946,6 +2969,24 @@ impl Duel {
             self.card_add_effect(target, id)
                 .expect("the zone effect is always registrable");
         }
+    }
+
+    /// Asks `player` for the zone of `target` (`MoveToField`).
+    fn ask_place(&mut self, player: Player, target: CardId, flag: u32) {
+        let code = self.cards[target.0 as usize].data.code;
+        self.md_prompt_card(player, target);
+        emit!(self, |w| {
+            w.u8(c::MSG_HINT as u8)
+                .u8(c::HINT_SELECTMSG as u8)
+                .u8(player.id())
+                .u64(u64::from(code));
+        });
+        self.proc.emplace(Unit::SelectPlace {
+            player,
+            flag,
+            count: 1,
+            disable_field: false,
+        });
     }
 
     /// Upstream: `field::process(Processors::SelectPlace&)`.

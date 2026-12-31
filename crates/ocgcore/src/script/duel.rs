@@ -2589,13 +2589,16 @@ fn load_script(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 }
 
 /// Creates a group of `cards` and pushes it. Upstream: `pduel->new_group` + `pushobject`.
-fn push_new_group(cx: &mut Cx<'_>, cards: Vec<crate::ids::CardId>) -> Result<(), ScriptError> {
+fn push_new_group(
+    cx: &mut Cx<'_>,
+    cards: Vec<crate::ids::CardId>,
+) -> Result<crate::ids::GroupId, ScriptError> {
     use crate::script::lua::ObjKind;
     let id = duel(cx)?.new_group(cards);
     let handle = cx.register_object(ObjKind::Group, id.0, true);
     duel(cx)?.set_group_handle(id, handle.clone());
     cx.push_object(&handle);
-    Ok(())
+    Ok(id)
 }
 
 /// `Duel.GetFieldCard(player, location, sequence)`.
@@ -3381,8 +3384,15 @@ fn matching_query(
         duel(cx)?.script_note_hand_search(player, l1, l2, found.len(), wanted, &effects);
         duel(cx)?.script_note_short_search(player, l1, l2, found.len());
     }
+    if matches!(mode, MatchMode::Group | MatchMode::First) {
+        let group = matches!(mode, MatchMode::Group).then_some(&found[..]);
+        duel(cx)?.note_search(player, l1, found.len(), group);
+    }
     match mode {
-        MatchMode::Group => push_new_group(cx, found)?,
+        MatchMode::Group => {
+            let id = push_new_group(cx, found)?;
+            duel(cx)?.mark_searched(id, player, l1);
+        }
         MatchMode::Count => cx.push_integer(i64::try_from(found.len()).unwrap_or(i64::MAX)),
         MatchMode::First => match found.first() {
             Some(&c) if hit => {
@@ -3529,11 +3539,75 @@ fn select_matching_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 /// `push_return_cards`.
 fn select_matching_card_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let (canceled, list) = duel(cx)?.return_cards();
+    let hint = std::mem::take(&mut duel(cx)?.core.picks.hint);
     if canceled && cancelable_arg(cx) {
         cx.push_nil();
-    } else {
-        push_new_group(cx, if canceled { Vec::new() } else { list })?;
+        return Ok(Flow::Return);
     }
+    let list = if canceled { Vec::new() } else { list };
+    if list.is_empty() {
+        let (player, me) = (u8::from_lua(cx, 1)?, u8::from_lua(cx, 3)?);
+        let (places, min) = (u16::from_lua(cx, 4)?, u16::from_lua(cx, 6)?);
+        if min > 0 && player == me && duel(cx)?.nothing_to_pick(player, places, hint) {
+            return Ok(Flow::YieldThen(push_no_cards));
+        }
+    }
+    push_new_group(cx, list)?;
+    Ok(Flow::Return)
+}
+
+/// The part of `Duel.SelectMatchingCard` after the box for no cards.
+fn push_no_cards(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    push_new_group(cx, Vec::new())?;
+    Ok(Flow::Return)
+}
+
+/// Fork extension (md A42): `Duel.MdNothing(player, places|group, hint)`: a pick of the player found nothing. `places` are
+/// the player's own; a group stands for those its `Duel.GetMatchingGroup` searched, if that was for this player. `hint` is
+/// the pick's `HINTMSG_*`, or the text itself, negated.
+fn md_nothing(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    use crate::script::lua::{ObjKind, ObjRef};
+    cx.check_action_permission()?;
+    cx.check_count(3)?;
+    let (player, hint) = (u8::from_lua(cx, 1)?, i64::from_lua(cx, 3)?);
+    let places = match cx.object(2) {
+        Some(ObjRef::Live(ObjKind::Group, id)) => {
+            match duel(cx)?.group_searched(crate::ids::GroupId(id)) {
+                Some((p, places)) if p == player => places,
+                _ => return Ok(Flow::Return),
+            }
+        }
+        _ => u16::from_lua(cx, 2)?,
+    };
+    if duel(cx)?.nothing_to_pick(player, places, hint) {
+        return Ok(Flow::Yield);
+    }
+    Ok(Flow::Return)
+}
+
+/// Fork extension (md A42): `Duel.MdPickRule(code, need, hint, how, only)`: the operations of card `code` look at the cards
+/// of their pick themselves and give up under `need` (0: their label). `hint`: the pick's `HINTMSG_*`, -1 by the effect's
+/// category, below that the text itself, negated. `how`: `"cards"`, `"code"` (different names) or `"each"` (every search).
+/// `only`: `g`, the cards are in the GY or banished; `z`, while there are zones for them.
+fn md_pick_rule(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    use crate::processor::{Counting, PickRule};
+    cx.check_count(5)?;
+    let how = cx.display_string(4).unwrap_or_default();
+    let only = cx.display_string(5).unwrap_or_default();
+    let rule = PickRule {
+        need: u32::from_lua(cx, 2)?,
+        hint: i64::from_lua(cx, 3)?,
+        how: match how.as_str() {
+            "cards" => Counting::Cards,
+            "code" => Counting::Names,
+            "each" => Counting::Each,
+            _ => return Err(ScriptError::new("unknown way of counting")),
+        },
+        gone: only.contains('g'),
+        zones: only.contains('z'),
+    };
+    let code = u32::from_lua(cx, 1)?;
+    duel(cx)?.md_pick_rule(code, rule);
     Ok(Flow::Return)
 }
 
@@ -3559,7 +3633,9 @@ fn select_target_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
             let h = duel(cx)?.group_handle(group);
             cx.push_object(&h);
         }
-        Some(None) => push_new_group(cx, list)?,
+        Some(None) => {
+            push_new_group(cx, list)?;
+        }
         None => {}
     }
     Ok(Flow::Return)
@@ -4261,6 +4337,9 @@ fn hint(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         p = 1 - p;
     }
     duel(cx)?.emit_hint(htype, p, desc);
+    if u64::from(htype) == crate::types::constants::HINT_SELECTMSG {
+        duel(cx)?.core.picks.hint = i64::try_from(desc).unwrap_or(0);
+    }
     if u64::from(htype) == crate::types::constants::HINT_CARD {
         duel(cx)?.emit_script_hint_source(desc);
     }
@@ -4482,6 +4561,8 @@ pub fn register(state: &mut State) {
             ("SelectOption", select_option),
             ("MdNoteOption", md_note_option),
             ("MdOptions", md_options),
+            ("MdNothing", md_nothing),
+            ("MdPickRule", md_pick_rule),
             ("DiscardHand", discard_hand),
             ("Recover", recover),
             ("IsAbleToEnterBP", is_able_to_enter_bp),

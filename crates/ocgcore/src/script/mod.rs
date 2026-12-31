@@ -22,6 +22,8 @@ pub struct GroupData {
     /// Made by `Duel.GetFieldGroup`: a whole-location query, not a choice of cards. Fork extension (md): see
     /// [`crate::types::constants::MSG_HAND_LOOK`].
     pub queried: bool,
+    /// Made by `Duel.GetMatchingGroup`: the player and the places of that player it searched. Fork extension (md A42).
+    pub searched: Option<(u8, u16)>,
 }
 
 /// Hashes the consecutive ids of a [`GroupStore`]: the default hasher is measurably slower in script-heavy duels.
@@ -106,6 +108,7 @@ impl GroupData {
             iterator_dirty: true,
             read_only: false,
             queried: false,
+            searched: None,
         }
     }
 

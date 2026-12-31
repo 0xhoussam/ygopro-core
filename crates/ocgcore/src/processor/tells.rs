@@ -9,14 +9,17 @@ impl Duel {
         self.core
             .reason_effect
             .and_then(|e| self.effect_get_handler(e))
-            .map_or(0, |k| {
-                let d = &self.cards[k.0 as usize].data;
-                if d.alias != 0 && d.code.abs_diff(d.alias) < 10 {
-                    d.alias
-                } else {
-                    d.code
-                }
-            })
+            .map_or(0, |k| self.original_code(k))
+    }
+
+    /// `Card.GetOriginalCode`.
+    pub(crate) fn original_code(&self, card: crate::ids::CardId) -> u32 {
+        let d = &self.cards[card.0 as usize].data;
+        if d.alias != 0 && d.code.abs_diff(d.alias) < 10 {
+            d.alias
+        } else {
+            d.code
+        }
     }
 
     /// `MSG_ASKER`, before a script's question.

@@ -954,7 +954,20 @@ fn first_choice_log(target: &str, answers: &[i32]) -> (Vec<u64>, Duel) {
 
 /// [`first_choice_log`] with what the script tells (`MSG_ASKER`, `MSG_DECK_ORDERED`, `MSG_DIE_CHANGED`).
 fn target_run(target: &str, answers: &[i32]) -> (Vec<u64>, Vec<Vec<u8>>, Duel) {
-    let mut d = Duel::builder(Data)
+    let (log, _, tells, d) = run_ignition("", target, answers, 1);
+    (log, tells, d)
+}
+
+/// The descriptions of the one-option questions, with cards in the Deck and hand; `before` runs at the start.
+fn option_run(before: &str, target: &str, answers: &[i32]) -> (Vec<u64>, Vec<u64>, Duel) {
+    let (log, asked, _, d) = run_ignition(before, target, answers, 8);
+    (log, asked, d)
+}
+
+type Run = (Vec<u64>, Vec<u64>, Vec<Vec<u8>>, Duel);
+
+fn run_ignition(before: &str, target: &str, answers: &[i32], deck: u32) -> Run {
+    let mut b = Duel::builder(Data)
         .seed([1, 2, 3, 4])
         .flags(c::DUEL_MD_CHAIN_EFFECT)
         .card(NewCard {
@@ -965,18 +978,19 @@ fn target_run(target: &str, answers: &[i32]) -> (Vec<u64>, Vec<Vec<u8>>, Duel) {
             location: Location::MZONE,
             sequence: 0,
             position: Position::FACEUP_ATTACK,
-        })
-        .card(NewCard {
+        });
+    for sequence in 0..deck {
+        b = b.card(NewCard {
             team: Player::One,
             duelist: 0,
             controller: Player::One,
             code: 3,
             location: Location::DECK,
-            sequence: 0,
+            sequence,
             position: Position::FACEDOWN_DEFENSE,
-        })
-        .build()
-        .unwrap();
+        });
+    }
+    let mut d = b.build().unwrap();
     let h = d.cards[0].lua.clone();
     d.lua_mut().set_global_object("c0", &h);
     let src = format!(
@@ -988,19 +1002,26 @@ fn target_run(target: &str, answers: &[i32]) -> (Vec<u64>, Vec<Vec<u8>>, Duel) {
              {target}
              depth = Duel.GetCurrentChain()
          end)
-         c0:RegisterEffect(e)",
+         c0:RegisterEffect(e)
+         {before}",
         ignition = c::EFFECT_TYPE_IGNITION,
         mzone = c::LOCATION_MZONE,
     );
     assert!(d.load_script("=t", src.as_bytes()), "{:?}", d.error());
     d.start();
     let (mut log, mut tells, mut answers) = (Vec::new(), Vec::new(), answers.iter());
+    let mut boxes = Vec::new();
     for _ in 0..300 {
         let status = d.process();
         let mut asked = 0;
+        let mut boxed = false;
         for f in crate::wire::frames(&d.take_messages()).unwrap() {
             let kind = u64::from(f[0]);
             asked = kind;
+            boxed = kind == c::MSG_SELECT_OPTION && f[2] == 1;
+            if boxed {
+                boxes.push(u64::from_le_bytes(f[3..11].try_into().unwrap()));
+            }
             if [c::MSG_ASKER, c::MSG_DECK_ORDERED, c::MSG_DIE_CHANGED].contains(&kind) {
                 tells.push(f.to_vec());
             }
@@ -1033,6 +1054,8 @@ fn target_run(target: &str, answers: &[i32]) -> (Vec<u64>, Vec<Vec<u8>>, Duel) {
             crate::Status::Awaiting if asked == c::MSG_SELECT_CHAIN => {
                 d.respond(&(-1i32).to_le_bytes());
             }
+            // the box of one option
+            crate::Status::Awaiting if boxed => d.respond(&0i32.to_le_bytes()),
             crate::Status::Awaiting => match answers.next() {
                 Some(a) => d.respond(&a.to_le_bytes()),
                 None => break,
@@ -1041,7 +1064,7 @@ fn target_run(target: &str, answers: &[i32]) -> (Vec<u64>, Vec<Vec<u8>>, Duel) {
         }
     }
     assert_eq!(d.error(), None);
-    (log, tells, d)
+    (log, boxes, tells, d)
 }
 
 #[test]
@@ -1119,4 +1142,74 @@ fn the_choice_an_activation_opens_with_is_asked_first() {
     let (log, d) = first_choice_log(&paid, &[ACTIVATE, 0]);
     assert_eq!(log, [IDLE, CHAINING, HINT, OPTION, IDLE]);
     assert_eq!(d.field.players[0].lp, 7900);
+}
+
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_pick_that_finds_nothing_is_said() {
+    const ACTIVATE: i32 = 5;
+    /// The description of the box: `1 << 62 | places << 16 | text`.
+    fn said(place: u64, text: u64) -> u64 {
+        1 << 62 | place << 16 | text
+    }
+    let boxes = |rule: &str, operation: &str| -> Vec<u64> {
+        let target = format!("e:SetOperation(function(e,tp) {operation} finished = 1 end)");
+        let (_, asked, mut d) = option_run(&format!("{rule} finished = 0"), &target, &[ACTIVATE]);
+        // The box holds the operation, and it goes on after it.
+        assert_eq!(
+            d.script_global_integer("finished").unwrap(),
+            1,
+            "{operation}"
+        );
+        asked
+    };
+    let none = "function() return false end";
+    let pick = |places: u64, hint: u64| {
+        format!(
+            "Duel.Hint({},tp,{hint}) local g=Duel.SelectMatchingCard(tp,{none},tp,{places},0,1,1,nil)
+             assert(#g==0)",
+            c::HINT_SELECTMSG
+        )
+    };
+    let (deck, hand) = (c::LOCATION_DECK, c::LOCATION_HAND);
+    assert_eq!(boxes("", &pick(deck, 506)), [said(deck, 21)]);
+    assert_eq!(boxes("", &pick(deck, 504)), [said(deck, 13)]);
+    assert_eq!(boxes("", &pick(deck, 509)), [said(deck, 290)]);
+    assert_eq!(boxes("", &pick(hand, 504)), [said(hand, 339)]);
+    assert_eq!(boxes("", &pick(hand | deck, 504)), [said(hand | deck, 13)]);
+    // An empty Deck is plain to see.
+    let emptied = format!("Duel.SendtoGrave(Duel.GetFieldGroup(tp,{deck},0),0x40)");
+    let both = format!("{emptied} {}", pick(hand | deck, 504));
+    assert!(boxes("", &format!("{emptied} {}", pick(deck, 504))).is_empty());
+    assert_eq!(boxes("", &both), [said(hand, 339)]);
+    // The script says it, for places or for a group it searched.
+    assert_eq!(
+        boxes("", &format!("Duel.MdNothing(tp,{deck},-17)")),
+        [said(deck, 17)]
+    );
+    let group = |player: &str| {
+        format!(
+            "local g=Duel.GetMatchingGroup({none},{player},{deck},0,nil) Duel.MdNothing(tp,g,506)"
+        )
+    };
+    assert_eq!(boxes("", &group("tp")), [said(deck, 21)]);
+    assert!(boxes("", &group("1-tp")).is_empty());
+
+    // The script counts its cards itself.
+    let count = |f: &str| format!("local g=Duel.GetMatchingGroup({f},tp,{deck},0,nil)");
+    let rule = |need: u32, how: &str| format!("Duel.MdPickRule(1,{need},506,'{how}','-')");
+    let short = |rule: &str, op: &str| boxes(rule, op).len();
+    assert_eq!(boxes(&rule(1, "cards"), &count(none)), [said(deck, 21)]);
+    assert_eq!(short(&rule(1, "cards"), &count("nil")), 0);
+    assert_eq!(short(&rule(9, "cards"), &count("nil")), 1);
+    assert_eq!(short(&rule(1, "code"), &count("nil")), 0);
+    // The cards share one name.
+    assert_eq!(short(&rule(2, "code"), &count("nil")), 1);
+    // The smallest search counts, or the last.
+    let two = format!("{} {}", count(none), count("nil"));
+    assert_eq!(short(&rule(1, "each"), &two), 1);
+    assert_eq!(short(&rule(1, "cards"), &two), 0);
 }

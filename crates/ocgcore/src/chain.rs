@@ -2490,6 +2490,9 @@ impl Duel {
             return Flow::Done;
         }
         if step == 0 {
+            if kind == FunctionKind::Operation {
+                self.watch_picks(effect, player);
+            }
             self.splice_sub_solving_event();
             if self.core.adjust.check_level == 0 {
                 self.core.adjust.shuffle_deck_check = [false; 2];
@@ -2510,7 +2513,17 @@ impl Duel {
             .first()
             .cloned()
             .unwrap_or_default();
-        let result = self.call_effect_function(function, effect, player, &evt, chk, step);
+        let result = if step > 0 && kind == FunctionKind::Operation && self.picks_answered(effect) {
+            CoroutineStep::Finish(0)
+        } else {
+            self.call_effect_function(function, effect, player, &evt, chk, step)
+        };
+        if result != CoroutineStep::Yield
+            && kind == FunctionKind::Operation
+            && self.picks_ended(effect)
+        {
+            return Flow::Next;
+        }
         let value = match result {
             CoroutineStep::Finish(v) => v,
             _ => 0,

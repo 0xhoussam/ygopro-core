@@ -98,6 +98,8 @@ is created, via the `emit!` macro, and at the end of `process`; `Card::stat_repo
 | No optional effect of the End Phase is offered after the discard down to the hand limit, as upstream; md A46 had opened them again (md A74, `DUEL_MD_CHAIN_EFFECT`) | `the_discard_to_the_hand_limit_opens_no_effect_of_the_end_phase` |
 | `Duel.MdReplayAttack()` replays the attack in progress: its player chooses the target again or stops (md A77, all duels) | `an_effect_can_replay_an_attack` |
 | A trigger about the Summon of its own monster is not activated once the monster has left the field (md A78, `DUEL_MD_CHAIN_EFFECT`) | `an_effect_about_its_own_summon_needs_the_monster_on_the_field` |
+| A Token banished for a time does not return to the field: it ceased to exist (md A79, all duels) | `a_banished_token_does_not_return_to_the_field` |
+| Quick and continuous effects may wait for `EVENT_BATTLE_CONFIRM` | `a_quick_effect_can_wait_for_the_time_before_damage_calculation` |
 | `effect::is_activateable` refuses a second copy of a card that only one can be controlled of (`check_unique_onfield`), as upstream; the check was missing | `a_second_copy_of_a_unique_card_cannot_be_activated` |
 | `Card.IsPreviousLocation(LOCATION_PZONE)` looks at the previous Pendulum Zone, as upstream | none |
 

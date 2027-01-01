@@ -10,8 +10,9 @@ const SPELL_TOKEN: u32 = 50;
 const SPELL: u32 = 51;
 const TRAP: u32 = 52;
 const LASTING_TRAP: u32 = 53;
+const TOKEN: u32 = 54;
 
-/// Every card is a Level 4 Normal Monster, except [`SPELL_TOKEN`], [`SPELL`], [`TRAP`] and [`LASTING_TRAP`].
+/// Every card is a Level 4 Normal Monster, except [`SPELL_TOKEN`], [`SPELL`], [`TRAP`], [`LASTING_TRAP`] and [`TOKEN`].
 struct Data;
 impl Host for Data {
     fn card_data(&mut self, code: u32) -> Option<CardData> {
@@ -23,6 +24,8 @@ impl Host for Data {
             c::TYPE_TRAP
         } else if code == LASTING_TRAP {
             c::TYPE_TRAP | c::TYPE_CONTINUOUS
+        } else if code == TOKEN {
+            c::TYPE_MONSTER | c::TYPE_NORMAL | c::TYPE_TOKEN
         } else {
             c::TYPE_MONSTER | c::TYPE_NORMAL
         };
@@ -3087,5 +3090,33 @@ fn a_second_copy_of_a_unique_monster_cannot_be_special_summoned() {
         let down = Position::FACEDOWN_DEFENSE;
         let mut d = play(2, Location::HAND, down, &script, &[], 0);
         assert_eq!(ran(&mut d), want);
+    }
+}
+
+/// A Token banished "until" some time is gone: it does not return to the field (md A79).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_banished_token_does_not_return_to_the_field() {
+    let script = format!(
+        "function startup()
+             Duel.Remove(c0, 0, {})
+             Duel.ReturnToField(c0)
+         end",
+        c::REASON_EFFECT | c::REASON_TEMPORARY
+    );
+    for (code, back) in [(1, true), (TOKEN, false)] {
+        let d = play(
+            code,
+            Location::MZONE,
+            Position::FACEUP_ATTACK,
+            &script,
+            &[],
+            0,
+        );
+        let here = u64::from(d.cards[0].location) == c::LOCATION_MZONE;
+        assert_eq!(here, back, "{:?}", d.error());
     }
 }

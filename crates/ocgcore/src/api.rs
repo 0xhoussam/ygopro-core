@@ -4970,6 +4970,10 @@ impl Duel {
         if k.reason & c::REASON_TEMPORARY as u32 == 0 {
             return false;
         }
+        // a Token that left the field is gone for good (md A79; upstream brings it back)
+        if u64::from(k.data.card_type) & c::TYPE_TOKEN != 0 && k.location == 0 {
+            return false;
+        }
         let pos = u32::from(position.unwrap_or(k.previous.position as u8));
         let (Some(player), location) = (k.previous.controller, k.previous.location) else {
             return false;

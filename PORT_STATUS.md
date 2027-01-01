@@ -75,6 +75,12 @@ is created, via the `emit!` macro, and at the end of `process`; `Card::stat_repo
 | Tributes of a summon (md A52, `DUEL_MD_CHAIN_EFFECT`): `MSG_TRIBUTES` (id 222: player, count, cancelable) before the picks of a Tribute Summon or Set (`SelectTribute`), which are `MSG_SELECT_TRIBUTE` or, with a full board, `MSG_SELECT_UNSELECT_CARD` | `a_tribute_summon_says_how_many_tributes` |
 | A card with several Special Summon procedures is listed once in `MSG_SELECT_IDLECMD` (md A53, `DUEL_MD_CHAIN_EFFECT`); the procedure is chosen after the command | `a_monster_with_two_procedures_is_listed_once` |
 | A hand effect that several events of one window trigger is offered once in `MSG_SELECT_CHAIN` (md A54, `DUEL_MD_CHAIN_EFFECT`) | `a_hand_effect_triggered_twice_is_offered_once` |
+| Waiting triggers of `MSG_SELECT_CHAIN` are listed in the order they were raised, not by the age of their effects (md A55, `DUEL_MD_CHAIN_EFFECT`) | `waiting_triggers_are_listed_in_the_order_they_were_raised` |
+| The events of cards moved together are raised in the order the cards moved, not by the age of the cards (md A56, `DUEL_MD_CHAIN_EFFECT`) | `cards_sent_together_trigger_in_the_order_they_moved` |
+| Cards sent together: those on the field move first, by their zones, then the others in the order a player picked them (md A57, `DUEL_MD_CHAIN_EFFECT`) | `the_field_is_sent_first_and_then_the_picks` |
+| The used cards of a chain go to the Graveyard in the order their links resolved (md A58, `DUEL_MD_CHAIN_EFFECT`) | `used_cards_are_sent_in_the_order_they_resolved` |
+| "Used as material" of a Summon by procedure is raised in the order the materials were picked (md A59, `DUEL_MD_CHAIN_EFFECT`) | `procedure_materials_trigger_in_the_order_of_the_picks` |
+| A no to an effect that waits in the GY for a phase counts for every copy of the cards of `Duel.MdDeclinedByCard(codes)` (md A60, `DUEL_MD_CHAIN_EFFECT`) | `a_no_to_a_waiting_effect_can_count_for_every_copy` |
 
 `EFFECT_UNSTOPPABLE_ATTACK` (code 404, a single effect) is now admitted by the effect-support gate (its consumers in battle were
 already ported). Upstream creates `MSG_MOVE` before the card changes place and fills it in afterwards; the port builds it

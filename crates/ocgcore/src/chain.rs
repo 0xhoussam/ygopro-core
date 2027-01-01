@@ -7,10 +7,10 @@
 //! [`Duel::effect_is_supported`] keeps unsupported effects out of a running duel.
 
 use crate::api::{Duel, LogKind};
+use crate::card::Card;
 use crate::ids::{CardId, EffectId, GroupId};
 use crate::processor::Flow;
 use crate::processor::{AddChainStep, SolveChainStep, SolveContinuousStep, Unit};
-use crate::card::Card;
 use crate::script::effect::EffectData;
 use crate::script::lua::{CoroutineStep, ObjHandle, Param};
 use crate::types::constants as c;
@@ -3563,6 +3563,7 @@ impl Duel {
                 });
                 if !self.core.chains.leave_confirmed.is_empty() {
                     let leaving = self.core.chains.leave_confirmed.clone();
+                    self.core.selection.used = leaving.clone();
                     self.send_to_grave(leaving, c::REASON_RULE as u32, None, None);
                 }
                 Flow::Next
@@ -3573,6 +3574,8 @@ impl Duel {
                 emit!(self, |w| {
                     w.u8(c::MSG_CHAIN_END as u8);
                 });
+                self.core.selection.picked.clear();
+                self.core.selection.used.clear();
                 self.reset_chain();
                 self.release_reserved(true);
                 Flow::Next
@@ -3713,7 +3716,8 @@ impl Duel {
             if u64::from(self.effects[e.0 as usize].kind) & TRIGGERS != 0 {
                 continue;
             }
-            let class = self.effect_class(e, handler, self.cards[handler.0 as usize].location.into());
+            let class =
+                self.effect_class(e, handler, self.cards[handler.0 as usize].location.into());
             let description = self.effects[e.0 as usize].description;
             match cards.iter_mut().find(|x| (x.0, x.1) == (handler, class)) {
                 Some(x) => x.3.push(description),
@@ -3772,7 +3776,11 @@ impl Duel {
             self.ordinal_among(e, card, class, |d| d.flag[0] & INITIAL != 0)
         };
         match ordinal {
-            Some(ordinal) => (class, ordinal, if code != 0 { code } else { card.data.code }),
+            Some(ordinal) => (
+                class,
+                ordinal,
+                if code != 0 { code } else { card.data.code },
+            ),
             None => NONE,
         }
     }
@@ -3807,8 +3815,11 @@ const INITIAL: u32 = 0x1;
 const TRIGGERS: u64 = c::EFFECT_TYPE_TRIGGER_O | c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_FLIP;
 
 /// The locations off the field a card can activate from.
-const OFF_FIELD: u64 =
-    c::LOCATION_HAND | c::LOCATION_GRAVE | c::LOCATION_REMOVED | c::LOCATION_DECK | c::LOCATION_EXTRA;
+const OFF_FIELD: u64 = c::LOCATION_HAND
+    | c::LOCATION_GRAVE
+    | c::LOCATION_REMOVED
+    | c::LOCATION_DECK
+    | c::LOCATION_EXTRA;
 
 /// Whether a card's effect of type `kind` and range `range` can chain as class `class`. A
 /// Trigger effect of the card itself has no range: it may resolve on the field or off it.
@@ -3816,18 +3827,24 @@ fn in_class(kind: u64, range: u64, class: u8) -> bool {
     if kind & c::EFFECT_TYPE_ACTIVATE != 0 {
         return class == c::CHAIN_EFFECT_ACTIVATE;
     }
-    let actions = TRIGGERS | c::EFFECT_TYPE_IGNITION | c::EFFECT_TYPE_QUICK_O | c::EFFECT_TYPE_QUICK_F;
+    let actions =
+        TRIGGERS | c::EFFECT_TYPE_IGNITION | c::EFFECT_TYPE_QUICK_O | c::EFFECT_TYPE_QUICK_F;
     if kind & actions == 0 {
         return false;
     }
     let trigger = kind & TRIGGERS != 0;
     if trigger && kind & c::EFFECT_TYPE_SINGLE != 0 {
-        return matches!(class, c::CHAIN_EFFECT_FIELD_TRIGGER | c::CHAIN_EFFECT_OFF_FIELD);
+        return matches!(
+            class,
+            c::CHAIN_EFFECT_FIELD_TRIGGER | c::CHAIN_EFFECT_OFF_FIELD
+        );
     }
     match class {
         c::CHAIN_EFFECT_OFF_FIELD => range & OFF_FIELD != 0,
         c::CHAIN_EFFECT_FIELD_TRIGGER => trigger && range & OFF_FIELD != range,
-        c::CHAIN_EFFECT_FIELD => !trigger && range & (c::LOCATION_MZONE | c::LOCATION_SZONE | c::LOCATION_FZONE) != 0,
+        c::CHAIN_EFFECT_FIELD => {
+            !trigger && range & (c::LOCATION_MZONE | c::LOCATION_SZONE | c::LOCATION_FZONE) != 0
+        }
         c::CHAIN_EFFECT_PENDULUM => !trigger && range & c::LOCATION_PZONE != 0,
         _ => false,
     }
@@ -3851,7 +3868,10 @@ mod chain_effect_tests {
         assert_eq!(of(hand), [c::CHAIN_EFFECT_OFF_FIELD]);
         let scale = (c::EFFECT_TYPE_IGNITION, c::LOCATION_PZONE);
         assert_eq!(of(scale), [c::CHAIN_EFFECT_PENDULUM]);
-        let trigger = (c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_TRIGGER_O, c::LOCATION_MZONE);
+        let trigger = (
+            c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_TRIGGER_O,
+            c::LOCATION_MZONE,
+        );
         assert_eq!(of(trigger), [c::CHAIN_EFFECT_FIELD_TRIGGER]);
         let own = (c::EFFECT_TYPE_SINGLE | c::EFFECT_TYPE_TRIGGER_F, 0);
         assert_eq!(

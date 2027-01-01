@@ -1044,7 +1044,10 @@ impl Duel {
                 return Flow::Done;
             }
             let mut chains = std::mem::take(&mut self.core.chains.select_chains);
-            chains.sort_by_key(|ch| self.effects[ch.triggering_effect.0 as usize].id);
+            // Master Duel keeps waiting triggers in the order they were raised (md A55).
+            if !self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
+                chains.sort_by_key(|ch| self.effects[ch.triggering_effect.0 as usize].id);
+            }
             self.core.chains.select_chains = chains;
             let timing = self.core.hint_timing;
             let p = usize::from(player.id());
@@ -1228,7 +1231,9 @@ impl Duel {
         cards: &[crate::ids::CardId],
         state: PromptState,
     ) -> Flow {
-        if state != PromptState::Ask || player == Player::Two && self.field.is_flag(c::DUEL_SIMPLE_AI) {
+        if state != PromptState::Ask
+            || player == Player::Two && self.field.is_flag(c::DUEL_SIMPLE_AI)
+        {
             return Flow::Done;
         }
         let infos = &self.cards;

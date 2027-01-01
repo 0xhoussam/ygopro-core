@@ -473,6 +473,7 @@ pub(crate) const DUEL: &[&str] = &[
     "MdNothing",
     "MdPickRule",
     "MdPhaseOrder",
+    "MdDeclinedByCard",
     "MdShowRule",
     "SelectPosition",
     "SelectDisableField",

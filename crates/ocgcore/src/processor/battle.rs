@@ -3633,6 +3633,7 @@ impl Duel {
             .map(|ch| Some(ch.triggering_effect))
             .collect();
         self.emit_effect_prompt(&offered);
+        self.core.selection.picked.clear();
         let cards = &self.cards;
         emit!(self, |w| {
             w.u8(c::MSG_SELECT_BATTLECMD as u8).u8(player.id());

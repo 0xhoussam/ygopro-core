@@ -1279,7 +1279,7 @@ impl Duel {
                 self.adjust_instant();
                 let materials = self.cards[target.0 as usize].material_cards.clone();
                 if !materials.is_empty() {
-                    for &m in &materials {
+                    for m in self.materials_as_moved(&materials) {
                         self.raise_single_event(
                             m,
                             None,

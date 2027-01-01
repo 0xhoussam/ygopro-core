@@ -32,6 +32,54 @@ pub(crate) struct ReturnCards {
 }
 
 impl Duel {
+    /// Notes a card a player picked, for [`Self::sort_to_send`].
+    fn note_pick(&mut self, card: CardId) {
+        let picked = &mut self.core.selection.picked;
+        picked.retain(|&p| p != card);
+        picked.push(card);
+    }
+
+    /// The order cards that are sent together move in: upstream's. In a duel by the original's rules the cards on the
+    /// field go first, by their zones, and then the others in the order they were picked, if a player picked them
+    /// (md A57); the used cards of a chain go in the order their links resolved (md A58).
+    fn sort_to_send(&self, cards: &mut [CardId]) {
+        cards.sort_by(|&a, &b| self.card_operation_less(a, b));
+        if !self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
+            return;
+        }
+        let (picked, used) = (&self.core.selection.picked, &self.core.selection.used);
+        if cards.iter().all(|id| used.contains(id)) {
+            cards.sort_by_key(|id| used.iter().position(|u| u == id));
+            return;
+        }
+        let on_field =
+            |id: &CardId| u64::from(self.cards[id.0 as usize].location) & c::LOCATION_ONFIELD != 0;
+        if cards.iter().all(|id| on_field(id) || picked.contains(id)) {
+            cards.sort_by_key(|id| (!on_field(id)).then(|| picked.iter().position(|p| p == id)));
+        }
+    }
+
+    /// The cards a monster was Summoned with, in the order they moved in a duel by the original's rules (md A56).
+    pub(super) fn materials_as_moved(&self, materials: &[CardId]) -> Vec<CardId> {
+        let mut cards = materials.to_vec();
+        if self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
+            cards.sort_by_key(|id| self.cards[id.0 as usize].fieldid);
+        }
+        cards
+    }
+
+    /// The materials of a Summon by procedure, in the order they were picked in a duel by the original's rules (md A59),
+    /// or as they moved if the player did not pick them all.
+    pub(super) fn materials_as_picked(&self, materials: &[CardId]) -> Vec<CardId> {
+        let mut cards = self.materials_as_moved(materials);
+        let picked = &self.core.selection.picked;
+        if self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) && cards.iter().all(|id| picked.contains(id))
+        {
+            cards.sort_by_key(|id| picked.iter().position(|p| p == id));
+        }
+        cards
+    }
+
     /// `MSG_DECK_TOP`: the top card of a deck is revealed (`count` cards were taken above it).
     pub(crate) fn emit_deck_top(&mut self, player: u8, count: u32, top: CardId) {
         let (code, position) = (
@@ -158,10 +206,14 @@ impl Duel {
                 list.push(self.core.selection.select_cards[idx]);
             }
         }
+        let picks = list.clone();
         list.sort_unstable();
         let before = list.len();
         list.dedup();
         let unique = before == list.len();
+        if unique {
+            picks.into_iter().for_each(|id| self.note_pick(id));
+        }
         self.return_cards.list = list;
         unique
     }
@@ -267,6 +319,7 @@ impl Duel {
         } else {
             self.core.selection.select_cards[retval as usize]
         };
+        self.note_pick(pick);
         self.return_cards.list.push(pick);
         Flow::Done
     }
@@ -782,9 +835,7 @@ impl Duel {
             }
             SendToStep::Order => {
                 *cv = targets.clone();
-                if cv.len() > 1 {
-                    cv.sort_by(|&a, &b| self.card_operation_less(a, b));
-                }
+                self.sort_to_send(cv);
                 *decktop = [false; 2];
                 if self.core.adjust.deck_reverse_check {
                     let mut d = [0i32; 2];
@@ -1217,7 +1268,12 @@ impl Duel {
                 let (mut discard, mut released, mut destroyed) =
                     (Vec::new(), Vec::new(), Vec::new());
                 let (mut equipings, mut overlays) = (Vec::new(), Vec::new());
-                for &id in targets.iter() {
+                let mut moved = targets.clone();
+                if self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
+                    // Master Duel raises the events of each card as it moves (md A56).
+                    moved.sort_by_key(|id| cv.iter().position(|m| m == id).unwrap_or(cv.len()));
+                }
+                for id in moved {
                     if self.cards[id.0 as usize].equiping_target.is_some() {
                         self.card_unequip(id);
                     }

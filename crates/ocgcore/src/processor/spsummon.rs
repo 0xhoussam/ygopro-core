@@ -874,7 +874,7 @@ impl Duel {
                             self.cards[x.0 as usize].summon_player,
                         );
                         let sp = sp.map_or(PLAYER_NONE, Player::id);
-                        for &m in &mats {
+                        for m in self.materials_as_moved(&mats) {
                             self.raise_single_event(
                                 m,
                                 Some(cards.clone()),
@@ -1129,9 +1129,11 @@ impl Duel {
         // procedure is used is asked once the card is chosen.
         if self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
             let mut seen = Vec::with_capacity(out.len());
-            out.retain(|id| !seen.contains(id) && {
-                seen.push(*id);
-                true
+            out.retain(|id| {
+                !seen.contains(id) && {
+                    seen.push(*id);
+                    true
+                }
             });
         }
         out
@@ -1544,7 +1546,7 @@ impl Duel {
                 self.adjust_instant();
                 let matreason = self.procedure_material_reason(proc);
                 let mats = self.cards[target.0 as usize].material_cards.clone();
-                for &m in &mats {
+                for m in self.materials_as_picked(&mats) {
                     self.raise_single_event(
                         m,
                         None,

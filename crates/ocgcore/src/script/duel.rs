@@ -3647,6 +3647,16 @@ fn md_phase_order(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// Fork extension (md A60): `Duel.MdDeclinedByCard(codes)`, separated by commas: a no to the effect of one of these cards that waits in
+/// the GY for a phase counts for every copy its player has there.
+fn md_declined_by_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let codes = cx.display_string(1).unwrap_or_default();
+    let codes: Vec<u32> = codes.split(',').filter_map(|w| w.parse().ok()).collect();
+    duel(cx)?.md_declined_by_card(&codes);
+    Ok(Flow::Return)
+}
+
 /// Fork extension (md A43): `Duel.MdShowRule(code, kind, source, words)`: an effect that card `code` registers for a player
 /// shows a value of `kind` (`Effect.MdShow`). `source`: `L` the effect's label, `M` its second one, `D` one less than the
 /// label, `V` its value, `P` the link's parameter, `E` the label of the effect resolving, `R` the card it answers, `S` the
@@ -4652,6 +4662,7 @@ pub fn register(state: &mut State) {
             ("MdNothing", md_nothing),
             ("MdPickRule", md_pick_rule),
             ("MdPhaseOrder", md_phase_order),
+            ("MdDeclinedByCard", md_declined_by_card),
             ("MdShowRule", md_show_rule),
             ("DiscardHand", discard_hand),
             ("Recover", recover),

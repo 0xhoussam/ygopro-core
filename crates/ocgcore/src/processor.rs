@@ -55,13 +55,13 @@ mod cards;
 mod control;
 mod destroy;
 mod first_choice;
-mod phase_order;
 mod nothing;
+mod phase_order;
 pub(crate) use nothing::{Counting, PickRule};
 mod shown;
 pub(crate) use shown::{ShowRule, Source};
-mod tells;
 mod hand_place;
+mod tells;
 use first_choice::FirstAnswer;
 use phase_order::PhaseAsk;
 mod last_chance;
@@ -1219,6 +1219,11 @@ pub(crate) struct Selection {
     pub(crate) select_cards: Vec<CardId>,
     /// Upstream: `core.selection.unselect_cards`.
     pub(crate) unselect_cards: Vec<CardId>,
+    /// Not upstream (md A57): the cards picked since the last command or the end of the last chain, the last pick last.
+    pub(crate) picked: Vec<CardId>,
+    /// Not upstream (md A58): the used cards of a chain that go to the Graveyard at its end, in the order their links
+    /// resolved.
+    pub(crate) used: Vec<CardId>,
     /// Upstream: `core.selection.release_cards`, `release_cards_ex` (`EFFECT_EXTRA_RELEASE`), `release_cards_ex_oneof` (`EFFECT_EXTRA_RELEASE_NONSUM` / `_SUM`), each in `cardid` order.
     pub(crate) release_cards: Vec<CardId>,
     pub(crate) release_cards_ex: Vec<CardId>,
@@ -1515,6 +1520,8 @@ pub(crate) struct Core {
     pub(crate) first: first_choice::FirstChoice,
     /// Fork (md A46): `Duel.MdPhaseOrder`.
     pub(crate) phase_order: phase_order::PhaseOrder,
+    /// Fork (md A60): `Duel.MdDeclinedByCard`.
+    pub(crate) declined_by_card: phase_order::DeclinedByCard,
     /// Fork extension (md A42): picks that find no card.
     pub(crate) picks: nothing::Picks,
     /// Fork extension (md A43): what effects on a player show.
@@ -4681,6 +4688,7 @@ impl Duel {
         let to_ep = self.core.battle.to_ep;
         let shuffle =
             self.infos.can_shuffle && self.field.players[usize::from(player.id())].hand.len() > 1;
+        self.core.selection.picked.clear();
         emit!(self, |w| {
             w.u8(c::MSG_SELECT_IDLECMD as u8).u8(player.id());
             w.u32(summon.len() as u32);
@@ -5020,6 +5028,7 @@ impl Duel {
             PhaseStep::Ask => {
                 if self.returns_i32() == -1 {
                     if apart && ask.is_waiting() {
+                        self.waiting_declined(*is_opponent, ask);
                         return Flow::Restart;
                     }
                     if *priority_passed {

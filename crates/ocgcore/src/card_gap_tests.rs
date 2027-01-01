@@ -1428,6 +1428,9 @@ impl Host for Spell {
     }
 }
 
+/// An answer of [`original_run`]: the first card of a `MSG_SELECT_CARD`.
+const FIRST_CARD: i32 = i32::MAX;
+
 /// A duel by the original's rules with `cards` of player 1 (code, location, sequence; `c0`, `c1`, ... in the script) that
 /// goes on until the answers are used up: what was asked and told, and the duel. `ZONE` picks the first free zone.
 fn original_run(
@@ -1501,6 +1504,7 @@ fn original_run(
                 d.respond(&(-1i32).to_le_bytes());
             }
             crate::Status::Awaiting => match answers.next() {
+                Some(&FIRST_CARD) => d.respond(&[0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]),
                 Some(a) => d.respond(&a.to_le_bytes()),
                 None => break,
             },
@@ -1621,6 +1625,51 @@ fn waiting_effects_come_one_by_one_after_the_window() {
     assert_eq!(asked, [12, 11, 13]);
     assert_eq!(used, 31);
     assert_eq!(order[..4], [WAITING, WINDOW, ASK, CHAINING]);
+}
+
+/// A no to a waiting effect of some cards in the GY counts for every copy there, not for the one on the field (md A60).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_no_to_a_waiting_effect_can_count_for_every_copy() {
+    const END: i32 = 7;
+    let trigger = c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_TRIGGER_O;
+    let cards = [
+        (10, Location::GRAVE, 0),
+        (10, Location::GRAVE, 1),
+        (11, Location::GRAVE, 2),
+        (11, Location::GRAVE, 3),
+        (10, Location::MZONE, 0),
+    ];
+    let asked = |listed: &str| {
+        let script = format!(
+            "local gy, mz, phase = {gy}, {mz}, {phase}
+             effect(c0,{trigger},phase,gy,1)
+             effect(c1,{trigger},phase,gy,2)
+             effect(c2,{trigger},phase,gy,3)
+             effect(c3,{trigger},phase,gy,4)
+             effect(c4,{trigger},phase,mz,5)
+             {listed}",
+            gy = c::LOCATION_GRAVE,
+            mz = c::LOCATION_MZONE,
+            phase = c::EVENT_PHASE | c::PHASE_END,
+        );
+        let mut answers = vec![-1, -1, END, -1, -1];
+        answers.extend([0; 5]);
+        let (log, _) = original_run(&cards, &script, "", &answers);
+        let end = log
+            .iter()
+            .position(|f| u64::from(f[0]) == c::MSG_NEW_PHASE && f[1..3] == [0, 2])
+            .unwrap();
+        (log[end..].iter())
+            .filter(|f| u64::from(f[0]) == c::MSG_SELECT_EFFECTYN)
+            .map(|f| f[2])
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(asked(""), [10, 10, 10, 11, 11]);
+    assert_eq!(asked("Duel.MdDeclinedByCard('10,12')"), [10, 10, 11, 11]);
 }
 
 /// An Xyz Monster's position and zone are asked while its materials are on the field (md A47).
@@ -1819,4 +1868,192 @@ fn a_hand_effect_triggered_twice_is_offered_once() {
         .map(|f| f[12])
         .collect();
     assert!(sizes.contains(&1) && !sizes.contains(&2), "{sizes:?}");
+}
+
+/// Triggers of two events of one window are listed in the order the events happened, not in the order their effects were
+/// registered (md A55).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn waiting_triggers_are_listed_in_the_order_they_were_raised() {
+    for (first, second, listed) in [(7, 8, [11, 12]), (8, 7, [12, 11])] {
+        let script = format!(
+            "local a = Effect.CreateEffect(c0); a:SetType({}); a:SetRange({zone})
+             a:SetOperation(function(e, tp, eg, ep, ev, re, r, rp)
+                 Duel.RaiseEvent(c0, 0x10000000 + {first}, e, 0, tp, tp, 0)
+                 Duel.RaiseEvent(c0, 0x10000000 + {second}, e, 0, tp, tp, 0)
+             end)
+             c0:RegisterEffect(a)
+             for i, card in ipairs({{c1, c2}}) do
+                 local b = Effect.CreateEffect(card); b:SetType({}); b:SetCode(0x10000006 + i)
+                 b:SetProperty(0x10000); b:SetRange({zone}); card:RegisterEffect(b)
+             end",
+            c::EFFECT_TYPE_IGNITION,
+            c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_TRIGGER_O,
+            zone = c::LOCATION_MZONE,
+        );
+        let cards = [0, 1, 2].map(|i| (10 + i, Location::MZONE, i));
+        let (log, _) = original_run(&cards, &script, "", &[5]);
+        let window = (log.iter())
+            .find(|f| u64::from(f[0]) == c::MSG_SELECT_CHAIN && f[12] == 2)
+            .expect("both triggers in one window");
+        let size = (window.len() - 16) / 2;
+        let codes =
+            [0, 1].map(|i| u32::from_le_bytes(window[16 + i * size..][..4].try_into().unwrap()));
+        assert_eq!(codes, listed);
+    }
+}
+
+/// Cards moved together raise their events in the order they moved, not in the order they were created (md A56).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn cards_sent_together_trigger_in_the_order_they_moved() {
+    let script = format!(
+        "local a = Effect.CreateEffect(c0); a:SetType({}); a:SetRange({})
+         a:SetOperation(function() Duel.SendtoGrave(Group.FromCards(c1, c2), {}) end)
+         c0:RegisterEffect(a)
+         for _, card in ipairs({{c1, c2}}) do
+             local b = Effect.CreateEffect(card); b:SetType({}); b:SetCode({})
+             b:SetProperty(0x10000); card:RegisterEffect(b)
+         end",
+        c::EFFECT_TYPE_IGNITION,
+        c::LOCATION_MZONE,
+        c::REASON_EFFECT,
+        c::EFFECT_TYPE_SINGLE | c::EFFECT_TYPE_TRIGGER_O,
+        c::EVENT_TO_GRAVE,
+    );
+    let cards = [(10, 0), (11, 2), (12, 1)].map(|(code, seq)| (code, Location::MZONE, seq));
+    let (log, _) = original_run(&cards, &script, "", &[5]);
+    let window = (log.iter())
+        .find(|f| u64::from(f[0]) == c::MSG_SELECT_CHAIN && f[12] == 2)
+        .expect("both triggers in one window");
+    let size = (window.len() - 16) / 2;
+    let codes =
+        [0, 1].map(|i| u32::from_le_bytes(window[16 + i * size..][..4].try_into().unwrap()));
+    assert_eq!(codes, [12, 11]);
+}
+
+/// Cards that are sent together: those on the field first, by their zones, then the others in the order they were picked
+/// (md A57).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn the_field_is_sent_first_and_then_the_picks() {
+    for (first, second, want) in [
+        ("c1", "c2", [11, 12]),
+        ("c2", "c1", [11, 12]),
+        ("c2", "c3", [12, 13]),
+        ("c3", "c2", [13, 12]),
+        ("c0", "c1", [10, 11]),
+        ("c1", "c0", [10, 11]),
+    ] {
+        let script = format!(
+            "local a = Effect.CreateEffect(c0); a:SetType({}); a:SetRange({})
+             a:SetOperation(function(e, tp)
+                 local g = Group.FromCards({first}):Select(tp, 1, 1, nil)
+                 g:Merge(Group.FromCards({second}):Select(tp, 1, 1, nil))
+                 Duel.SendtoGrave(g, {})
+             end)
+             c0:RegisterEffect(a)",
+            c::EFFECT_TYPE_IGNITION,
+            c::LOCATION_MZONE,
+            c::REASON_EFFECT,
+        );
+        let cards = [
+            (10, Location::MZONE, 0),
+            (11, Location::MZONE, 1),
+            (12, Location::HAND, 0),
+            (13, Location::HAND, 1),
+        ];
+        let (_, d) = original_run(&cards, &script, "", &[5, FIRST_CARD, FIRST_CARD]);
+        let grave: Vec<u32> = (d.field.players[0].grave.iter())
+            .map(|id| d.cards[id.0 as usize].data.code)
+            .collect();
+        assert_eq!(grave, want);
+    }
+}
+
+/// The used cards of a chain go to the Graveyard in the order their links resolved, not by their zones (md A58).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn used_cards_are_sent_in_the_order_they_resolved() {
+    for (first, second, want) in [("c1", "c2", [11, 12]), ("c2", "c1", [12, 11])] {
+        let script = format!(
+            "local a = Effect.CreateEffect(c0); a:SetType({}); a:SetRange({})
+             a:SetOperation(function() {first}:CancelToGrave(false); {second}:CancelToGrave(false) end)
+             c0:RegisterEffect(a)",
+            c::EFFECT_TYPE_IGNITION,
+            c::LOCATION_MZONE,
+        );
+        let cards = [
+            (10, Location::MZONE, 0),
+            (11, Location::SZONE, 0),
+            (12, Location::SZONE, 1),
+        ];
+        let (_, d) = original_run(&cards, &script, "", &[5]);
+        let grave: Vec<u32> = (d.field.players[0].grave.iter())
+            .map(|id| d.cards[id.0 as usize].data.code)
+            .collect();
+        assert_eq!(grave, want);
+    }
+}
+
+/// "Used as material" of a Summon by procedure happens in the order the materials were picked, though they go to the
+/// Graveyard by their zones (md A59).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn procedure_materials_trigger_in_the_order_of_the_picks() {
+    for (first, second, listed) in [("c1", "c2", [11, 12]), ("c2", "c1", [12, 11])] {
+        let script = format!(
+            "local p = Effect.CreateEffect(c0); p:SetType({}); p:SetCode({}); p:SetRange({})
+             p:SetProperty(0x40000)
+             p:SetOperation(function(e, tp, eg, ep, ev, re, r, rp, c)
+                 local g = Group.FromCards({first}):Select(tp, 1, 1, nil)
+                 g:Merge(Group.FromCards({second}):Select(tp, 1, 1, nil))
+                 c:SetMaterial(g); Duel.SendtoGrave(g, {})
+             end)
+             c0:RegisterEffect(p)
+             for _, card in ipairs({{c1, c2}}) do
+                 local b = Effect.CreateEffect(card); b:SetType({}); b:SetCode({})
+                 b:SetProperty(0x10000); card:RegisterEffect(b)
+             end",
+            c::EFFECT_TYPE_FIELD,
+            c::EFFECT_SPSUMMON_PROC,
+            c::LOCATION_HAND,
+            c::REASON_MATERIAL,
+            c::EFFECT_TYPE_SINGLE | c::EFFECT_TYPE_TRIGGER_O,
+            c::EVENT_BE_MATERIAL,
+        );
+        let cards = [
+            (10, Location::HAND, 0),
+            (11, Location::MZONE, 0),
+            (12, Location::MZONE, 1),
+        ];
+        // the Special Summon, its two materials, and its position
+        let (log, d) = original_run(&cards, &script, "", &[1, FIRST_CARD, FIRST_CARD, 1]);
+        let grave: Vec<u32> = (d.field.players[0].grave.iter())
+            .map(|id| d.cards[id.0 as usize].data.code)
+            .collect();
+        assert_eq!(grave, [11, 12]);
+        let window = (log.iter())
+            .find(|f| u64::from(f[0]) == c::MSG_SELECT_CHAIN && f[12] == 2)
+            .expect("both triggers in one window");
+        let size = (window.len() - 16) / 2;
+        let codes =
+            [0, 1].map(|i| u32::from_le_bytes(window[16 + i * size..][..4].try_into().unwrap()));
+        assert_eq!(codes, listed);
+    }
 }

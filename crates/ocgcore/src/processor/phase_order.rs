@@ -7,11 +7,12 @@
 //! 1. both players get a window for fast effects, the turn player first, again after each chain;
 //! 2. the waiting effects come one at a time, the turn player's first, in the order of a list of cards
 //!    (`Duel.MdPhaseOrder`). One that must be used starts its chain, another is asked about on its own. A no goes on with
-//!    the next one, anything that happens goes back to 1. Each is offered once in a phase;
+//!    the next one, anything that happens goes back to 1. Each is offered once in a phase, and a no to the effect in
+//!    the GY of some cards (`Duel.MdDeclinedByCard`, md A60) counts for the player's other copies there too;
 //! 3. in the End Phase, the hand limit; after a discard, 2 again.
 
 use std::cmp::Reverse;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::api::Duel;
 use crate::chain::Chain;
@@ -27,6 +28,8 @@ pub(crate) struct PhaseAsk {
     waiting: bool,
     /// The effects already offered, with the field id of their card (a card that comes back is a new one).
     asked: Vec<(EffectId, u32)>,
+    /// The cards of `Duel.MdDeclinedByCard` whose effect in the GY a player declined.
+    declined: Vec<(Player, u32)>,
 }
 
 impl PhaseAsk {
@@ -48,6 +51,9 @@ impl PhaseAsk {
 /// `Duel.MdPhaseOrder`: the place of a card's waiting effect in a phase.
 pub(crate) type PhaseOrder = HashMap<(u32, u32), u16>;
 
+/// `Duel.MdDeclinedByCard`: a no to the effect in the GY of one of these cards counts for every copy.
+pub(crate) type DeclinedByCard = HashSet<u32>;
+
 /// An effect that waits for the phase.
 struct Waiting {
     effect: EffectId,
@@ -62,6 +68,30 @@ impl Duel {
         for (place, &code) in (0..).zip(codes) {
             // a card listed twice waits at its first place
             self.core.phase_order.entry((phase, code)).or_insert(place);
+        }
+    }
+
+    pub(crate) fn md_declined_by_card(&mut self, codes: &[u32]) {
+        self.core.declined_by_card.extend(codes);
+    }
+
+    /// The card of a waiting effect in the GY, if a no to it counts for every copy.
+    fn declined_as(&self, effect: EffectId) -> Option<u32> {
+        let card = &self.cards[self.handler_of(effect).0 as usize];
+        let listed = |code: &u32| self.core.declined_by_card.contains(code);
+        (u64::from(card.location) == c::LOCATION_GRAVE)
+            .then_some([card.data.code, card.data.alias])?
+            .into_iter()
+            .find(listed)
+    }
+
+    /// The player said no to the waiting effect just offered.
+    pub(crate) fn waiting_declined(&self, is_opponent: bool, ask: &mut PhaseAsk) {
+        let tp = self.infos.turn_player;
+        let player = if is_opponent { tp.opponent() } else { tp };
+        let offered = self.core.chains.select_chains[0].triggering_effect;
+        if let Some(code) = self.declined_as(offered) {
+            ask.declined.push((player, code));
         }
     }
 
@@ -140,7 +170,12 @@ impl Duel {
         let tp = self.infos.turn_player;
         for player in [tp, tp.opponent()] {
             let mut waiting = self.waiting_effects(phase, player);
-            waiting.retain(|w| !w.trigger || !ask.asked.contains(&self.asked_key(w.effect)));
+            waiting.retain(|w| {
+                let declined = |code| ask.declined.contains(&(player, code));
+                !w.trigger
+                    || !(ask.asked.contains(&self.asked_key(w.effect))
+                        || self.declined_as(w.effect).is_some_and(declined))
+            });
             let Some(next) = waiting
                 .into_iter()
                 .min_by_key(|w| self.waiting_place(phase, w))

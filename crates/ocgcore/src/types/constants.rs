@@ -418,6 +418,11 @@ pub const MSG_SELECT_LOOK: u64 = 221;
 /// Summon or Set. `u8` player, `u8` how many Tributes it takes, `u8` 1 if the first pick can be canceled. They are
 /// `MSG_SELECT_TRIBUTE`, or `MSG_SELECT_UNSELECT_CARD` when the board restricts the pick. Upstream: none.
 pub const MSG_TRIBUTES: u64 = 222;
+/// Fork extension (md A61, duels with [`DUEL_MD_CHAIN_EFFECT`]): sent after a `MSG_EFFECT_PROMPT` (and its
+/// [`MSG_EFFECTS_CLOSED`]) when a card equipped to a monster of its entries, or one of its materials, gives that monster
+/// an Ignition or Quick effect, usable now or not. `u32` count, then per such monster the `u32` of its first entry.
+/// Upstream: none.
+pub const MSG_LENT_EFFECTS: u64 = 223;
 /// An answer to [`MSG_SELECT_FIRST`].
 pub const ASK_BACK: i32 = -1;
 /// An answer to [`MSG_SELECT_FIRST`].

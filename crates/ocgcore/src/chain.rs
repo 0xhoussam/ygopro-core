@@ -3703,6 +3703,72 @@ impl Duel {
                 }
             });
         }
+        let lent = self.lent_effects(effects);
+        if !lent.is_empty() {
+            emit!(self, |w| {
+                w.u8(c::MSG_LENT_EFFECTS as u8).u32(lent.len() as u32);
+                for &entry in &lent {
+                    w.u32(entry);
+                }
+            });
+        }
+    }
+
+    /// The entries of `MSG_LENT_EFFECTS` for a prompt that offers `effects`.
+    fn lent_effects(&mut self, effects: &[Option<EffectId>]) -> Vec<u32> {
+        let mut seen = Vec::new();
+        let mut lent = Vec::new();
+        for (i, e) in effects.iter().enumerate() {
+            let Some((e, monster)) = e.and_then(|e| Some((e, self.effect_get_handler(e)?))) else {
+                continue;
+            };
+            if u64::from(self.effects[e.0 as usize].kind) & PICKED == 0
+                || u64::from(self.cards[monster.0 as usize].location) != c::LOCATION_MZONE
+                || seen.contains(&monster)
+            {
+                continue;
+            }
+            seen.push(monster);
+            if self.is_lent_an_effect(monster) {
+                lent.push(i as u32);
+            }
+        }
+        lent
+    }
+
+    /// Whether a card equipped to `monster` or one of its materials gives it an Ignition or Quick effect.
+    fn is_lent_an_effect(&mut self, monster: CardId) -> bool {
+        let card = &self.cards[monster.0 as usize];
+        let Some(player) = card.controller else {
+            return false;
+        };
+        let picked = |x: &(u32, EffectId)| {
+            let d = &self.effects[x.1.0 as usize];
+            (u64::from(d.kind) & PICKED != 0).then_some((x.1, d))
+        };
+        let equipped = |by: Option<CardId>| {
+            by.is_some_and(|by| self.cards[by.0 as usize].equiping_target == Some(monster))
+        };
+        // (the copy a grant gives belongs to the monster: the grant names the card behind it)
+        let granter = |e: EffectId| {
+            (self.field.effects.grant.iter())
+                .find(|(_, gained)| gained.contains(&(monster, e)))
+                .and_then(|(grant, _)| self.effects[grant.0 as usize].handler)
+        };
+        if ([&card.effects.single, &card.effects.field].iter())
+            .flat_map(|x| x.0.iter())
+            .filter_map(picked)
+            .any(|(e, d)| equipped(d.owner) || equipped(granter(e)))
+        {
+            return true;
+        }
+        let of_materials: Vec<EffectId> = (card.xyz_materials.iter())
+            .flat_map(|m| self.cards[m.0 as usize].effects.xmaterial.0.iter())
+            .filter_map(|x| picked(x).map(|x| x.0))
+            .collect();
+        let evt = TEvent::default();
+        (of_materials.into_iter())
+            .any(|e| self.effect_is_condition_check(e, player.id(), &evt))
     }
 
     /// The entries of `MSG_EFFECTS_CLOSED` for a prompt that offers `effects`.
@@ -3813,6 +3879,9 @@ const INITIAL: u32 = 0x1;
 
 /// The effect types that answer an event by themselves.
 const TRIGGERS: u64 = c::EFFECT_TYPE_TRIGGER_O | c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_FLIP;
+
+/// The effect types a player picks from the card itself.
+const PICKED: u64 = c::EFFECT_TYPE_IGNITION | c::EFFECT_TYPE_QUICK_O | c::EFFECT_TYPE_QUICK_F;
 
 /// The locations off the field a card can activate from.
 const OFF_FIELD: u64 = c::LOCATION_HAND

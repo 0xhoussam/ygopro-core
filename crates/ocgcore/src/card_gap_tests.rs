@@ -2057,3 +2057,64 @@ fn procedure_materials_trigger_in_the_order_of_the_picks() {
         assert_eq!(codes, listed);
     }
 }
+
+/// A monster a material or an equipped card gives an effect to is named with the prompt, whether or not that effect can
+/// be used now (md A61).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_monster_with_a_lent_effect_is_named() {
+    let lent = |script: &str| {
+        let script = format!(
+            "local own = {ignition}
+             effect(c0,own,0,{mz},1)
+             local e = Effect.GlobalEffect(); e:SetType({startup}); e:SetCode({code})
+             e:SetOperation(function() {script} end)
+             Duel.RegisterEffect(e, 0)",
+            ignition = c::EFFECT_TYPE_IGNITION,
+            mz = c::LOCATION_MZONE,
+            startup = c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_CONTINUOUS,
+            code = c::EVENT_STARTUP,
+        );
+        let cards = [(10, Location::MZONE, 0), (11, Location::MZONE, 1)];
+        let (log, _) = original_run(&cards, &script, "", &[]);
+        (log.iter().find(|f| u64::from(f[0]) == c::MSG_LENT_EFFECTS)).map(|f| f[1..].to_vec())
+    };
+    let material = |condition: &str| {
+        format!(
+            "effect(c1,{kind},0,{mz},2,function(e)
+                 e:SetCondition(function() return {condition} end)
+                 e:SetTarget(function(_,_,_,_,_,_,_,_,chk) return chk~=0 end)
+             end)
+             Duel.Overlay(c0,c1)",
+            kind = c::EFFECT_TYPE_XMATERIAL | c::EFFECT_TYPE_IGNITION,
+            mz = c::LOCATION_MZONE,
+        )
+    };
+    let named = Some(vec![1, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(lent(""), None);
+    assert_eq!(lent(&material("true")), named);
+    assert_eq!(lent(&material("false")), None);
+    let equipped = format!(
+        "local given = Effect.CreateEffect(c1)
+         given:SetType(own); given:SetRange({mz}); given:SetDescription(2)
+         given:SetTarget(function(_,_,_,_,_,_,_,_,chk) return chk~=0 end)
+         local grant = Effect.CreateEffect(c1)
+         grant:SetType({grant}); grant:SetRange({sz}); grant:SetTargetRange({mz},0)
+         grant:SetTarget(function(e,c) return e:GetHandler():GetEquipTarget()==c end)
+         grant:SetLabelObject(given)
+         c1:RegisterEffect(grant)
+         Duel.Equip(0,c1,c0)
+         local limit = Effect.CreateEffect(c1)
+         limit:SetType({single}); limit:SetCode({limit}); limit:SetValue(1)
+         c1:RegisterEffect(limit)",
+        single = c::EFFECT_TYPE_SINGLE,
+        limit = c::EFFECT_EQUIP_LIMIT,
+        grant = c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_GRANT,
+        mz = c::LOCATION_MZONE,
+        sz = c::LOCATION_SZONE,
+    );
+    assert_eq!(lent(&equipped), named);
+}

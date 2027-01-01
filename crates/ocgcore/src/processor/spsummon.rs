@@ -1125,6 +1125,15 @@ impl Duel {
             self.core.reason_effect = oreason;
             self.core.reason_player = op;
         }
+        // Fork (md A53): one entry for a card with several procedures. The entries are the same command: which
+        // procedure is used is asked once the card is chosen.
+        if self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
+            let mut seen = Vec::with_capacity(out.len());
+            out.retain(|id| !seen.contains(id) && {
+                seen.push(*id);
+                true
+            });
+        }
         out
     }
 

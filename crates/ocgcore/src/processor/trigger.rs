@@ -862,8 +862,13 @@ impl Duel {
                     let facedown_hand = u64::from(ch.triggering_location) == c::LOCATION_HAND
                         && k.position & c::POS_FACEDOWN as u32 != 0;
                     let chaining = k.status & c::STATUS_CHAINING as u32 != 0;
+                    // one hand effect that several events of the window trigger is offered once
+                    let listed = self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+                        && (self.core.chains.select_chains.iter())
+                            .any(|c| c.triggering_effect == e);
                     if ch.triggering_player == priority.id()
                         && !chaining
+                        && !listed
                         && (facedown_hand || u64::from(ch.triggering_location) == c::LOCATION_DECK)
                         && self.has_relation(handler, &ch)
                         && self.effect_is_chainable(e, priority.id())

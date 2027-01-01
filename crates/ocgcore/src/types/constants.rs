@@ -414,6 +414,10 @@ pub const MSG_SUMMON_WAYS: u64 = 220;
 /// until they are done looking. Sent after the `MSG_CONFIRM_CARDS`; laid out like it, and answered with any `i32`.
 /// Upstream: none.
 pub const MSG_SELECT_LOOK: u64 = 221;
+/// Fork extension (md A52, duels with [`DUEL_MD_CHAIN_EFFECT`]): the prompts that follow pick the Tributes of a Tribute
+/// Summon or Set. `u8` player, `u8` how many Tributes it takes, `u8` 1 if the first pick can be canceled. They are
+/// `MSG_SELECT_TRIBUTE`, or `MSG_SELECT_UNSELECT_CARD` when the board restricts the pick. Upstream: none.
+pub const MSG_TRIBUTES: u64 = 222;
 /// An answer to [`MSG_SELECT_FIRST`].
 pub const ASK_BACK: i32 = -1;
 /// An answer to [`MSG_SELECT_FIRST`].

@@ -128,6 +128,8 @@ messages! {
     SummonWays = MSG_SUMMON_WAYS { player: u8, set: u8, back: u8, code: u32, owners: List8<u32> },
     /// `MSG_SELECT_LOOK` (fork): `player` looks at the cards until they answer.
     SelectLook = MSG_SELECT_LOOK { player: u8, cards: Vec<CardPlace> },
+    /// `MSG_TRIBUTES` (fork): the picks that follow are the `count` Tributes of a Tribute Summon or Set.
+    Tributes = MSG_TRIBUTES { player: u8, count: u8, cancelable: u8 },
     /// `MSG_SELECT_CARD`.
     SelectCard = MSG_SELECT_CARD { player: u8, cancelable: u8, min: u32, max: u32, cards: Vec<CardLoc> },
     /// `MSG_SELECT_CHAIN`.
@@ -510,7 +512,7 @@ mod tests {
         let n = ids.len();
         ids.dedup();
         assert_eq!(ids.len(), n);
-        assert_eq!(n, 91, "typed ids: {n}");
+        assert_eq!(n, 92, "typed ids: {n}");
         // the fork's Battle Phase step (md): one byte after the id
         let step = Message::decode(&[id(c::MSG_BATTLE_STEP), c::BATTLE_STEP_CALC]).unwrap();
         assert_eq!(

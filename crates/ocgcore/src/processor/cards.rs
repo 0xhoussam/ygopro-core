@@ -1856,6 +1856,14 @@ impl Duel {
         match state {
             SelectTributeStep::Plan => {
                 self.core.selection.operated_set.clear();
+                if min > 0 && self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
+                    emit!(self, |w| {
+                        w.u8(c::MSG_TRIBUTES as u8)
+                            .u8(player.id())
+                            .u8(min)
+                            .u8(u8::from(cancelable));
+                    });
+                }
                 let zone =
                     zone & 0x1f & self.forced_zones(target, toplayer, MZONE, player.id(), reason);
                 let (ct, _) =

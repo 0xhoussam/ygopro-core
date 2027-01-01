@@ -1729,3 +1729,94 @@ fn a_look_at_cards_waits_for_the_player() {
     let frame = |kind: u64| log.iter().find(|f| u64::from(f[0]) == kind).unwrap()[1..].to_vec();
     assert_eq!(frame(LOOK), frame(CONFIRM));
 }
+
+/// A Tribute Summon says how many Tributes it takes before they are picked, with a full board too, where the pick is a
+/// `MSG_SELECT_UNSELECT_CARD` (md A52).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_tribute_summon_says_how_many_tributes() {
+    use c::{
+        MSG_SELECT_IDLECMD as IDLE, MSG_SELECT_TRIBUTE as PICK, MSG_SELECT_UNSELECT_CARD as FULL,
+        MSG_TRIBUTES as SAYS,
+    };
+    for (level, monsters, count, pick) in [
+        (4, 3, 0, 0),
+        (5, 3, 1, PICK),
+        (7, 3, 2, PICK),
+        (5, 5, 1, FULL),
+    ] {
+        let script = format!(
+            "local e = Effect.CreateEffect(c0); e:SetType({}); e:SetCode({}); e:SetValue({level})
+             c0:RegisterEffect(e)",
+            c::EFFECT_TYPE_SINGLE,
+            c::EFFECT_CHANGE_LEVEL
+        );
+        let mut cards = vec![(10, Location::HAND, 0)];
+        cards.extend((0..monsters).map(|i| (11 + i, Location::MZONE, i)));
+        let (log, _) = original_run(&cards, &script, "", &[0]);
+        let kinds = of_kinds(&log, &[IDLE, PICK, FULL, SAYS]);
+        let says = log.iter().find(|f| u64::from(f[0]) == SAYS);
+        if count == 0 {
+            assert!(says.is_none(), "{kinds:?}");
+            continue;
+        }
+        assert_eq!(kinds[..3], [IDLE, SAYS, pick], "level {level}");
+        assert_eq!(says.unwrap()[1..], [0, count, 1]);
+    }
+}
+
+/// A monster with two Special Summon procedures that can both be used is listed once, and the player then chooses
+/// between the two (md A53).
+#[test]
+fn a_monster_with_two_procedures_is_listed_once() {
+    let proc = format!(
+        "local e = Effect.CreateEffect(c0); e:SetType({}); e:SetCode({}); e:SetRange({});
+         c0:RegisterEffect(e); local e2 = e:Clone(); c0:RegisterEffect(e2)",
+        c::EFFECT_TYPE_FIELD,
+        c::EFFECT_SPSUMMON_PROC,
+        c::LOCATION_HAND
+    );
+    let (log, _) = original_run(&[(10, Location::HAND, 0)], &proc, "", &[1]);
+    let idle = (log
+        .iter()
+        .find(|f| u64::from(f[0]) == c::MSG_SELECT_IDLECMD))
+    .unwrap();
+    let summons = u32::from_le_bytes(idle[2..6].try_into().unwrap()) as usize;
+    let at = 6 + 10 * summons;
+    assert_eq!(idle[at..at + 4], 1u32.to_le_bytes());
+    let options = log.iter().find(|f| u64::from(f[0]) == c::MSG_SELECT_OPTION);
+    assert_eq!(options.unwrap()[2], 2);
+}
+
+/// A hand effect that two events of one window trigger is offered once (md A54).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_hand_effect_triggered_twice_is_offered_once() {
+    let script = format!(
+        "local a = Effect.CreateEffect(c0); a:SetType({}); a:SetRange({})
+         a:SetOperation(function(e, tp, eg, ep, ev, re, r, rp)
+             Duel.RaiseEvent(c0, 0x10000007, e, 0, tp, tp, 0)
+             Duel.RaiseEvent(c0, 0x10000007, e, 0, tp, tp, 0)
+         end)
+         c0:RegisterEffect(a)
+         local b = Effect.CreateEffect(c1); b:SetType({}); b:SetCode(0x10000007)
+         b:SetProperty(0x10000); b:SetRange({}); c1:RegisterEffect(b)",
+        c::EFFECT_TYPE_IGNITION,
+        c::LOCATION_MZONE,
+        c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_TRIGGER_O,
+        c::LOCATION_HAND
+    );
+    let cards = [(10, Location::MZONE, 0), (11, Location::HAND, 0)];
+    let (log, _) = original_run(&cards, &script, "", &[5]);
+    let sizes: Vec<u8> = (log.iter())
+        .filter(|f| u64::from(f[0]) == c::MSG_SELECT_CHAIN)
+        .map(|f| f[12])
+        .collect();
+    assert!(sizes.contains(&1) && !sizes.contains(&2), "{sizes:?}");
+}

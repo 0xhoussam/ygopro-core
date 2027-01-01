@@ -219,7 +219,7 @@ fn typed_answer(
                 None => R::AskLater,
             }
         }
-        S::Choice { n } => {
+        S::Choice { n, .. } => {
             if *n == 0 {
                 return None;
             }

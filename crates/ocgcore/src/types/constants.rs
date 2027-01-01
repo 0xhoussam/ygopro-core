@@ -405,6 +405,11 @@ pub const MSG_PHASE_WAITING: u64 = 218;
 /// `MSG_SELECT_FIRST` asks for once the effect is picked. `u32` count, then per such effect: `u32` its entry in the
 /// prompt, `u8` count of options, then per option its `u64` description and `u8` 1 if it can be chosen. Upstream: none.
 pub const MSG_TRIGGER_CHOICES: u64 = 219;
+/// Fork extension (md A50, duels with [`DUEL_MD_CHAIN_EFFECT`]): the `MSG_SELECT_OPTION` that follows asks how a monster
+/// is Normal Summoned or Set, with a summon procedure among the ways. `u8` player, `u8` 1 for a Set, `u8` 1 if
+/// [`ASK_BACK`] answers not to summon (one way alone is then asked for too), `u32` the monster's code, `u8` count, then per option the `u32`
+/// code of the card whose procedure it is, 0 for the ordinary way. Upstream: none.
+pub const MSG_SUMMON_WAYS: u64 = 220;
 /// An answer to [`MSG_SELECT_FIRST`].
 pub const ASK_BACK: i32 = -1;
 /// An answer to [`MSG_SELECT_FIRST`].

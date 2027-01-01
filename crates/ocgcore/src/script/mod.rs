@@ -52,6 +52,11 @@ pub(crate) struct GroupStore {
 }
 
 impl GroupStore {
+    /// The id of the next group.
+    pub(crate) fn next_id(&self) -> crate::ids::GroupId {
+        crate::ids::GroupId(self.next)
+    }
+
     pub(crate) fn push(&mut self, group: GroupData) -> crate::ids::GroupId {
         let id = self.next;
         self.next = id.checked_add(1).expect("group count fits u32");

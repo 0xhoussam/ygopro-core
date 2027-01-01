@@ -225,6 +225,59 @@ impl Duel {
         choices
     }
 
+    /// Asks for one of `summon_choices` (their descriptions are in `select_options`), if there is anything to choose.
+    /// Fork (md A50): with a procedure among them [`c::MSG_SUMMON_WAYS`] says what is asked, one way alone is asked for
+    /// too, and the answer may be [`c::ASK_BACK`] unless the Summon is part of another one.
+    fn ask_summon_way(&mut self, target: CardId, player: Player, set: bool) {
+        let ways = self.core.summoning.summon_choices.clone();
+        let mark = self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) && ways.iter().any(Option::is_some);
+        if ways.len() == 1 && !(mark && self.core.summoning.summon_depth == 0) {
+            self.set_returns_i32(0);
+            return;
+        }
+        if mark {
+            let code = self.cards[target.0 as usize].data.code;
+            let owners: Vec<u32> = ways
+                .iter()
+                .map(|way| {
+                    way.and_then(|e| self.effect_get_handler(e))
+                        .map_or(0, |h| self.cards[h.0 as usize].data.code)
+                })
+                .collect();
+            let back = self.core.summoning.summon_depth == 0;
+            emit!(self, |w| {
+                w.u8(c::MSG_SUMMON_WAYS as u8)
+                    .u8(player.id())
+                    .u8(u8::from(set))
+                    .u8(u8::from(back))
+                    .u32(code)
+                    .u8(owners.len() as u8);
+                for &o in &owners {
+                    w.u32(o);
+                }
+            });
+            self.core.summoning.way_back = back;
+        }
+        self.proc.emplace(Unit::SelectOption { player });
+    }
+
+    /// Whether the answer to [`Self::ask_summon_way`] was not to summon.
+    fn summon_way_declined(&mut self) -> bool {
+        std::mem::take(&mut self.core.summoning.way_back) && self.returns_i32() == c::ASK_BACK
+    }
+
+    /// Asks which count the Summon takes. Fork (md A50): the original does not ask; an extra Summon it is entitled to goes
+    /// first, so the ordinary one stays.
+    fn ask_summon_count(&mut self, player: Player) {
+        let counts = &self.core.summoning.summon_choices;
+        if counts.len() > 1 && !self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
+            self.proc.emplace(Unit::SelectOption { player });
+            return;
+        }
+        let extra = counts.iter().position(Option::is_some).unwrap_or(0);
+        self.set_returns_i32(extra as i32);
+    }
+
     /// Upstream: `card::is_summonable`: the procedure's condition, called as `(e, c, min_tribute, zone, releasable, exeffect)`.
     pub(crate) fn card_is_summonable(
         &mut self,
@@ -751,11 +804,7 @@ impl Duel {
                     if self.core.selection.select_options.is_empty() {
                         return Flow::Done;
                     }
-                    if self.core.selection.select_options.len() == 1 {
-                        self.set_returns_i32(0);
-                    } else {
-                        self.proc.emplace(Unit::SelectOption { player });
-                    }
+                    self.ask_summon_way(target, player, false);
                 }
                 self.cards[target.0 as usize].material_cards.clear();
                 self.summon_depth_enter();
@@ -773,6 +822,10 @@ impl Duel {
                     return Flow::goto(SummonRuleStep::Pay);
                 }
                 if proc_effect.is_none() {
+                    if self.summon_way_declined() {
+                        self.core.summoning.summon_depth -= 1;
+                        return Flow::Done;
+                    }
                     let choice = usize::try_from(self.returns_i32()).unwrap_or(usize::MAX);
                     *proc_effect = *self
                         .core
@@ -796,11 +849,7 @@ impl Duel {
                     .map(|ch| ch.map_or(1, |e| self.effects[e.0 as usize].description))
                     .collect();
                 self.core.summoning.summon_choices = choices;
-                if self.core.selection.select_options.len() == 1 {
-                    self.set_returns_i32(0);
-                } else {
-                    self.proc.emplace(Unit::SelectOption { player });
-                }
+                self.ask_summon_count(player);
                 Flow::Next
             }
             SummonRuleStep::Choice => {
@@ -1368,11 +1417,7 @@ impl Duel {
                             .select_options
                             .push(self.effects[peff.0 as usize].description);
                     }
-                    if self.core.selection.select_options.len() == 1 {
-                        self.set_returns_i32(0);
-                    } else {
-                        self.proc.emplace(Unit::SelectOption { player });
-                    }
+                    self.ask_summon_way(target, player, true);
                 }
                 self.cards[target.0 as usize].material_cards.clear();
                 Flow::Next
@@ -1381,6 +1426,9 @@ impl Duel {
                 let extras =
                     self.card_filter_effect(target, c::EFFECT_EXTRA_SET_COUNT as u32, true);
                 if proc_effect.is_none() {
+                    if self.summon_way_declined() {
+                        return Flow::Done;
+                    }
                     let choice = usize::try_from(self.returns_i32()).unwrap_or(usize::MAX);
                     *proc_effect = *self
                         .core
@@ -1404,11 +1452,7 @@ impl Duel {
                     .map(|ch| ch.map_or(1, |e| self.effects[e.0 as usize].description))
                     .collect();
                 self.core.summoning.summon_choices = choices;
-                if self.core.selection.select_options.len() == 1 {
-                    self.set_returns_i32(0);
-                } else {
-                    self.proc.emplace(Unit::SelectOption { player });
-                }
+                self.ask_summon_count(player);
                 Flow::Next
             }
             MonsterSetStep::Choice => {

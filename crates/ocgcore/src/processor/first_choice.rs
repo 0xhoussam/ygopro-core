@@ -16,7 +16,7 @@
 
 use crate::api::Duel;
 use crate::chain::Chain;
-use crate::ids::{CardId, EffectId};
+use crate::ids::{CardId, EffectId, GroupId};
 use crate::processor::{Flow, Unit};
 use crate::types::constants as c;
 use crate::types::Player;
@@ -28,6 +28,10 @@ pub(crate) struct FirstChoice {
     looker: u8,
     /// Whether that run is on: no message is sent meanwhile.
     pub(crate) looking: bool,
+    /// The codes of the flag effects the run did not register.
+    left_flags: Vec<u32>,
+    /// The groups from this one on were made by the run.
+    own_groups: u32,
     /// The options the run found.
     found: Option<Vec<(u64, bool)>>,
     /// `Duel.MdOptions`: every option of the next `Duel.SelectOption`.
@@ -80,6 +84,27 @@ pub(crate) enum FirstAnswer {
     Go,
     /// Not an answer: wait for another.
     Retry,
+}
+
+impl FirstChoice {
+    /// A flag effect is about to be registered (md A49). In a read-only run it is left out: a cost such as "only once per
+    /// Chain" registers one before the choice, and nothing up to the choice looks at it.
+    pub(crate) fn leave_flag(&mut self, code: u32) -> bool {
+        if self.looking {
+            self.left_flags.push(code);
+        }
+        self.looking
+    }
+
+    /// Whether a read-only run is on that did not make this group, so it may not change it (md A49).
+    pub(crate) fn sees_group(&self, group: GroupId) -> bool {
+        self.looking && group.0 < self.own_groups
+    }
+
+    /// Whether the read-only run left out a flag effect with this code, so its answer would be wrong.
+    pub(crate) fn left_flag(&self, code: u32) -> bool {
+        self.looking && self.left_flags.contains(&code)
+    }
 }
 
 impl Duel {
@@ -346,6 +371,8 @@ impl Duel {
         self.core.reason_player = player.id();
         self.core.first.looker = player.id();
         self.core.first.looking = true;
+        self.core.first.left_flags.clear();
+        self.core.first.own_groups = self.groups.next_id().0;
         self.lua_ref.set_read_only(true);
         let mut found = None;
         for f in functions {

@@ -826,10 +826,20 @@ fn match_one(cx: &mut Cx<'_>, card: CardId, first_extra: i32) -> Result<bool, Sc
     }
 }
 
+/// The group of the first argument, to be changed in place. Fork (md A49): a read-only run may only change the groups it
+/// made itself.
+fn changed_group(cx: &mut Cx<'_>) -> Result<GroupId, ScriptError> {
+    let g = GroupId::from_lua(cx, 1)?;
+    if duel(cx)?.core.first.sees_group(g) {
+        crate::script::lua::refuse(cx)?;
+    }
+    Ok(g)
+}
+
 /// `Group:Match(f, exception, ...)`: keeps the matching cards in place (dropping the exceptions)
 /// and returns the group.
 fn match_in_place(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    let g = GroupId::from_lua(cx, 1)?;
+    let g = changed_group(cx)?;
     cx.check_count(3)?;
     if !cx.is_function(2) {
         return Err(cx.param_error_for(2, "Function"));
@@ -849,7 +859,7 @@ fn match_in_place(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 
 /// `Group:Remove(f, exception, ...)`: removes the matching cards, except the exceptions, in place.
 fn remove_matching(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    let g = GroupId::from_lua(cx, 1)?;
+    let g = changed_group(cx)?;
     cx.check_count(3)?;
     if !cx.is_function(2) {
         return Err(cx.param_error_for(2, "Function"));
@@ -904,7 +914,7 @@ fn search_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 
 /// `Group:Clear()`: empties the group in place and returns it.
 fn clear(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    let g = GroupId::from_lua(cx, 1)?;
+    let g = changed_group(cx)?;
     let data = group(cx, g)?;
     data.iterator_dirty = true;
     data.container.clear();
@@ -925,7 +935,7 @@ fn includes(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 
 /// `Group:AddCard(card_or_group)` / `Group:Merge`: adds in place and returns the group.
 fn add_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    let g = GroupId::from_lua(cx, 1)?;
+    let g = changed_group(cx)?;
     cx.check_count(2)?;
     let arg = card_or_group(cx, 2)?;
     let cards = cards_of(cx, &arg)?;
@@ -939,7 +949,7 @@ fn add_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 
 /// `Group:RemoveCard(card_or_group)` / `Group:Sub`: removes in place and returns the group.
 fn remove_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
-    let g = GroupId::from_lua(cx, 1)?;
+    let g = changed_group(cx)?;
     cx.check_count(2)?;
     let arg = card_or_group(cx, 2)?;
     if matches!(arg, CardOrGroup::Group(other) if other == g) {

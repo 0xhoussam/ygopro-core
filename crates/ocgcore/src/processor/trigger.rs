@@ -1203,6 +1203,9 @@ impl Duel {
             Flow::Next
         } else {
             let ret = self.returns_i32();
+            if ret == c::ASK_BACK && self.core.summoning.way_back {
+                return Flow::Done;
+            }
             if ret < 0 || ret as usize >= self.core.selection.select_options.len() {
                 emit!(self, |w| {
                     w.u8(c::MSG_RETRY as u8);

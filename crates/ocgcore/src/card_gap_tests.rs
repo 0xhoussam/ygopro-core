@@ -1004,6 +1004,48 @@ fn a_choice_is_found_while_garbage_is_collected() {
     assert!(log.contains(&c::MSG_SELECT_FIRST), "{log:?}");
 }
 
+/// A flag effect registered before the choice (a cost that may be paid once per Chain) does not hide it, and is
+/// registered once when the effect is activated. A script that looks at the flag first keeps its question where it is
+/// (md A49).
+#[test]
+fn a_flag_registered_before_the_choice_does_not_hide_it() {
+    let run = |between: &str| {
+        let script = format!(
+            "Duel.RegisterFlagEffect(tp,77,RESET_CHAIN or 0,0,1)
+             c0:RegisterFlagEffect(78,0,0,1)
+             {between}
+             Duel.MdOptions(10,20|1<<62,30)
+             chosen = Duel.SelectOption(tp,10,30)
+             assert(Duel.GetFlagEffect(tp,77)==1 and c0:GetFlagEffect(78)==1)"
+        );
+        let (log, d) = first_choice_log(&script, &[5, 1]);
+        assert!(d.error().is_none(), "{:?}", d.error());
+        log.contains(&c::MSG_SELECT_FIRST)
+    };
+    assert!(run(""));
+    assert!(!run("Duel.GetFlagEffect(tp,77)"));
+    assert!(!run("c0:GetFlagEffectLabel(78)"));
+}
+
+/// The look for the choice may change the groups it makes itself, and no other (md A49).
+#[test]
+fn the_look_changes_only_its_own_groups() {
+    let run = |before: &str, target: &str| {
+        let script = format!(
+            "{before}
+             {target}:AddCard(c0); {target}:RemoveCard(c0)
+             Duel.MdOptions(10,20|1<<62,30)
+             chosen = Duel.SelectOption(tp,10,30)"
+        );
+        let kept = "kept = Group.CreateGroup(); kept:KeepAlive()";
+        let (log, _, _, d) = run_ignition(kept, &script, &[5, 1], 1);
+        assert!(d.error().is_none(), "{:?}", d.error());
+        log.contains(&c::MSG_SELECT_FIRST)
+    };
+    assert!(run("local g = Duel.GetFieldGroup(tp,4,0):Clone()", "g"));
+    assert!(!run("", "kept"));
+}
+
 /// An optional trigger that opens with a choice tells its options before it is offered, and the choice is asked once it
 /// is picked, with a way back to the offer (md A48).
 #[test]
@@ -1610,4 +1652,56 @@ fn an_xyz_monster_is_placed_before_its_materials_are_attached() {
     };
     assert_eq!(run(0x4900_0000), [POSITION, PLACE, MOVE, MOVE]);
     assert_eq!(run(0x4000_0000), [MOVE, POSITION, PLACE, MOVE]);
+}
+
+/// The ways to Normal Summon are asked with the card each belongs to, a single one too, and can be declined; an extra
+/// Normal Summon is used before the ordinary one without a question (md A50).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn the_way_to_normal_summon_is_asked_and_the_count_is_not() {
+    use c::{MSG_SELECT_IDLECMD as IDLE, MSG_SELECT_OPTION as OPTION, MSG_SUMMON_WAYS as WAYS};
+    let way = |code: u64| {
+        let kind = c::EFFECT_TYPE_SINGLE;
+        format!(
+            "local e = Effect.CreateEffect(c0); e:SetType({kind}); e:SetCode({code}); e:SetDescription(77)
+             c0:RegisterEffect(e)"
+        )
+    };
+    let proc = way(c::EFFECT_SUMMON_PROC);
+    let only = way(c::EFFECT_LIMIT_SUMMON_PROC);
+    let extra = format!(
+        "local e = Effect.CreateEffect(c1); e:SetType({}); e:SetCode({}); e:SetRange({})
+         e:SetTargetRange({},0); c1:RegisterEffect(e)",
+        c::EFFECT_TYPE_FIELD,
+        c::EFFECT_EXTRA_SUMMON_COUNT,
+        c::LOCATION_MZONE,
+        c::LOCATION_HAND,
+    );
+    let cards = [(10, Location::HAND, 0), (11, Location::MZONE, 3)];
+    let run = |script: &str, answers: &[i32]| {
+        let (log, d) = original_run(&cards, script, "", answers);
+        let ways: Vec<Vec<u8>> = (log.iter())
+            .filter(|f| u64::from(f[0]) == WAYS)
+            .map(|f| f[1..].to_vec())
+            .collect();
+        let used = d.core.summoning.summon_count[0];
+        let kinds = of_kinds(&log, &[IDLE, OPTION, WAYS]);
+        (kinds, ways, d.cards[0].location, used)
+    };
+    let (mzone, hand) = (c::LOCATION_MZONE as u8, c::LOCATION_HAND as u8);
+    let (kinds, ways, at, used) = run(&proc, &[0, 1]);
+    assert_eq!(kinds[..3], [IDLE, WAYS, OPTION]);
+    assert_eq!(ways[0], [0, 0, 1, 10, 0, 0, 0, 2, 0, 0, 0, 0, 10, 0, 0, 0]);
+    assert_eq!((at, used), (mzone, 1));
+    // the only way, declined
+    let (kinds, ways, at, used) = run(&only, &[0, c::ASK_BACK]);
+    assert_eq!(kinds[..4], [IDLE, WAYS, OPTION, IDLE]);
+    assert_eq!(ways[0][7..], [1, 10, 0, 0, 0]);
+    assert_eq!((at, used), (hand, 0));
+    let (kinds, _, at, used) = run(&extra, &[0]);
+    assert!(!kinds.contains(&OPTION));
+    assert_eq!((at, used), (mzone, 0));
 }

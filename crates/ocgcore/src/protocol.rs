@@ -88,10 +88,12 @@ pub enum Shape {
     },
     /// `Bool`.
     YesNo,
-    /// `Index` of one of `n` choices.
+    /// `Index` of one of `n` choices, optionally `Cancel`.
     Choice {
         /// Number of choices.
         n: usize,
+        /// Whether `Cancel` takes the Summon back ([`Message::SummonWays`]).
+        cancelable: bool,
     },
     /// `Cards`: `min..=max` of `n` candidates, optionally `Cancel`.
     Cards {
@@ -305,6 +307,19 @@ impl Request {
         })
     }
 
+    /// The request of the prompt `m`, which the events `before` it may widen: [`Message::SummonWays`] says whether the
+    /// option prompt that follows can be canceled.
+    #[must_use]
+    pub fn after(before: &[Message], m: &Message) -> Option<Self> {
+        let mut request = Self::from_message(m)?;
+        if let (Shape::Choice { cancelable, .. }, Some(Message::SummonWays { back, .. })) =
+            (&mut request.shape, before.last())
+        {
+            *cancelable = *back != 0;
+        }
+        Some(request)
+    }
+
     /// Checks `response` against this request and returns the bytes the processor parses.
     ///
     /// # Errors
@@ -373,7 +388,13 @@ fn shape_of(m: &Message) -> Option<(u8, Shape)> {
             },
         ),
         M::SelectYesNo { player, .. } | M::SelectEffectYn { player, .. } => (*player, Shape::YesNo),
-        M::SelectOption { player, options } => (*player, Shape::Choice { n: options.0.len() }),
+        M::SelectOption { player, options } => (
+            *player,
+            Shape::Choice {
+                n: options.0.len(),
+                cancelable: false,
+            },
+        ),
         M::SelectFirst {
             player,
             placed,
@@ -520,7 +541,13 @@ fn shape_of(m: &Message) -> Option<(u8, Shape)> {
             },
         ),
         M::AnnounceCard { player, .. } => (*player, Shape::Code),
-        M::AnnounceNumber { player, options } => (*player, Shape::Choice { n: options.0.len() }),
+        M::AnnounceNumber { player, options } => (
+            *player,
+            Shape::Choice {
+                n: options.0.len(),
+                cancelable: false,
+            },
+        ),
         M::RockPaperScissors { player } => (*player, Shape::Hand),
         _ => return None,
     })
@@ -643,8 +670,15 @@ fn encode(shape: &Shape, response: &Response) -> Result<Vec<u8>, InvalidResponse
             }
         }
         (Shape::YesNo, Response::Bool(b)) => Ok(i32le(i32::from(*b))),
-        (Shape::Choice { n }, Response::Index(i)) => {
+        (Shape::Choice { n, .. }, Response::Index(i)) => {
             in_list(*i, *n, "choice").map(|()| i32le(*i as i32))
+        }
+        (Shape::Choice { cancelable, .. }, Response::Cancel) => {
+            if *cancelable {
+                Ok(i32le(crate::types::constants::ASK_BACK))
+            } else {
+                illegal("this choice cannot be canceled")
+            }
         }
         (
             Shape::Cards {
@@ -908,7 +942,7 @@ impl Duel {
                     // After a `Retry` the processor asks the same question again without repeating the prompt message.
                     let request = match events.iter().rposition(|m| Request::from_message(m).is_some()) {
                         Some(at) => {
-                            let request = Request::from_message(&events[at]).ok_or_else(|| EngineError::Protocol("unreachable".into()))?;
+                            let request = Request::after(&events[..at], &events[at]).ok_or_else(|| EngineError::Protocol("unreachable".into()))?;
                             events.truncate(at);
                             request
                         }
@@ -967,6 +1001,28 @@ mod tests {
             encode(&s, &Response::Bool(true)),
             Err(InvalidResponse::WrongKind { .. })
         ));
+    }
+
+    #[test]
+    fn a_way_to_summon_can_be_declined() {
+        let prompt = Message::SelectOption {
+            player: 0,
+            options: crate::message::List8(vec![77]),
+        };
+        let ways = |back| Message::SummonWays {
+            player: 0,
+            set: 0,
+            back,
+            code: 10,
+            owners: crate::message::List8(vec![10]),
+        };
+        let back = |before: &[Message]| {
+            let request = Request::after(before, &prompt).unwrap();
+            request.encode(&Response::Cancel).ok()
+        };
+        assert_eq!(back(&[ways(1)]), Some((-1i32).to_le_bytes().to_vec()));
+        assert_eq!(back(&[ways(0)]), None);
+        assert_eq!(back(&[]), None);
     }
 
     #[test]

@@ -486,6 +486,9 @@ fn register_flag_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         return Ok(Flow::Return);
     }
     let code = player_flag_code(cx)?;
+    if duel(cx)?.core.first.leave_flag(code) {
+        return Ok(Flow::Return);
+    }
     let mut reset = u32::from_lua(cx, 3)?;
     let flag = u32::from_lua(cx, 4)?;
     let mut count = u16::from_lua(cx, 5)?;
@@ -594,6 +597,9 @@ fn get_flag_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         return Ok(Flow::Return);
     }
     let code = player_flag_code(cx)?;
+    if duel(cx)?.core.first.left_flag(code) {
+        return crate::script::lua::refuse(cx);
+    }
     let n = duel(cx)?.player_effects_with_code(player, code).len();
     cx.push_integer(i64::try_from(n).unwrap_or(i64::MAX));
     Ok(Flow::Return)
@@ -642,6 +648,9 @@ fn get_flag_effect_label(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         return Ok(Flow::Return);
     }
     let code = player_flag_code(cx)?;
+    if duel(cx)?.core.first.left_flag(code) {
+        return crate::script::lua::refuse(cx);
+    }
     let d = duel(cx)?;
     let effects = d.player_effects_with_code(player, code);
     if effects.is_empty() {

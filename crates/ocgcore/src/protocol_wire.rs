@@ -292,7 +292,7 @@ impl Progress {
             0 => {
                 let player = r.u8()?;
                 let prompt = message(&mut r)?;
-                let mut request = Request::from_message(&prompt).ok_or(WireError::BadMessage)?;
+                let mut request = Request::after(&events, &prompt).ok_or(WireError::BadMessage)?;
                 request.player = player;
                 Self::Prompt { events, request }
             }

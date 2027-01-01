@@ -1329,6 +1329,8 @@ pub(crate) struct SummonState {
     pub(crate) summon_cancelable: bool,
     /// Upstream: `core.summoning.summon_depth`: nesting of `SummonRule` (a Summon started by a summon procedure's operation).
     pub(crate) summon_depth: u8,
+    /// Fork (md A50): the way to summon that is asked for may be declined.
+    pub(crate) way_back: bool,
     /// Upstream: `core.selection.select_effects` of `SummonRule`: the ordinary Summon (`None`) and the summon procedures on offer.
     pub(crate) summon_choices: Vec<Option<crate::ids::EffectId>>,
     /// Upstream: `SummonRule::summon_cost_effects` (the `EFFECT_SUMMON_COST` effects of the card being summoned).

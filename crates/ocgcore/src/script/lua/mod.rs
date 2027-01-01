@@ -20,6 +20,7 @@ pub use call::Param;
 pub use context::{AttackInfo, CardDataPatch, ChainInfo, DuelHandle, SendTo, Stat};
 pub use convert::FromLuaInt;
 pub use handle::{CoroutineStep, LuaRef};
+pub(crate) use native::refuse;
 pub use native::{Cx, Flow, NativeFn, ScriptError};
 pub use objects::{LoadStatus, ObjHandle, ObjKind, ObjRef};
 pub use typed::{FromLua, IntoLua, Variadic};

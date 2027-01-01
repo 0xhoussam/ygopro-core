@@ -613,13 +613,15 @@ pub(super) unsafe extern "C-unwind" fn trampoline(l: *mut ffi::lua_State) -> c_i
 }
 
 /// Stands in for a native function that a read-only run may not call.
-fn refuse(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+pub(crate) fn refuse(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.data().refused.set(true);
     Err(ScriptError::new("not in a read-only run"))
 }
 
 /// Fork (md A40): whether the native `table.name` changes nothing but what a read-only run puts back
-/// (`Duel::first_choice`): the chain links and the effects' labels, categories and properties.
+/// (`Duel::first_choice`): the chain links and the effects' labels, categories and properties. A flag effect is not
+/// registered in such a run (`FirstChoice::leave_flag`), and only the groups it made are changed
+/// (`FirstChoice::sees_group`).
 fn reads_only(table: &str, name: &str) -> bool {
     if ["GetControl", "GetRandomNumber"].contains(&name) {
         return false;
@@ -635,10 +637,14 @@ fn reads_only(table: &str, name: &str) -> bool {
                 "SetTargetParam",
                 "SetOperationInfo",
                 "SetPossibleOperationInfo",
+                "RegisterFlagEffect",
             ]
             .contains(&name),
+            "Card" => name == "RegisterFlagEffect",
             "Effect" => ["SetLabel", "SetCategory", "SetProperty"].contains(&name),
             "Group" => [
+                "AddCard",
+                "Clear",
                 "Clone",
                 "CreateGroup",
                 "Equal",
@@ -646,8 +652,13 @@ fn reads_only(table: &str, name: &str) -> bool {
                 "FilterCount",
                 "FromCards",
                 "Includes",
+                "Match",
+                "Merge",
+                "Remove",
+                "RemoveCard",
                 "SearchCard",
                 "Split",
+                "Sub",
                 "TakeatPos",
             ]
             .contains(&name),

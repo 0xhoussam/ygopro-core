@@ -2278,10 +2278,16 @@ impl Duel {
                 .relate_effect
                 .insert((e, ch.chain_id));
         }
-        if forced {
-            self.core.triggers.new_fchain.push(ch);
-        } else {
-            self.core.triggers.new_ochain.push(ch);
+        // Fork (md A73): one about a monster flipped by an attack waits until after damage calculation, as the monster's own
+        let delayed_flip = self.core.adjust.flip_delayed
+            && self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+            && u64::from(ev.event_code) == c::EVENT_FLIP;
+        let t = &mut self.core.triggers;
+        match (forced, delayed_flip) {
+            (true, false) => t.new_fchain.push(ch),
+            (false, false) => t.new_ochain.push(ch),
+            (true, true) => t.new_fchain_b.push(ch),
+            (false, true) => t.new_ochain_b.push(ch),
         }
     }
 

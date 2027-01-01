@@ -2178,3 +2178,36 @@ fn a_material_is_detached_from_a_chosen_monster() {
     let cost = vec![(0, 1, 2), (1, 1, 2)];
     assert_eq!(run(true, 1, 1, 2), (cost, vec![1, 1]));
 }
+
+/// Monsters Summoned together get their zones in the order the player picked them in (md A63).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_picked_group_is_summoned_in_the_order_of_the_picks() {
+    for (first, second, want) in [("c1", "c2", 11), ("c2", "c1", 12)] {
+        let script = format!(
+            "local a = Effect.CreateEffect(c0); a:SetType({}); a:SetRange({})
+             a:SetOperation(function(e, tp)
+                 local g = Group.FromCards({first}):Select(tp, 1, 1, nil)
+                 g:Merge(Group.FromCards({second}):Select(tp, 1, 1, nil))
+                 Duel.SpecialSummon(g, 0, tp, tp, true, true, {})
+             end)
+             c0:RegisterEffect(a)",
+            c::EFFECT_TYPE_IGNITION,
+            c::LOCATION_MZONE,
+            c::POS_FACEUP_ATTACK,
+        );
+        let cards = [
+            (10, Location::MZONE, 1),
+            (11, Location::HAND, 0),
+            (12, Location::HAND, 1),
+        ];
+        let (log, _) = original_run(&cards, &script, "", &[5, FIRST_CARD, FIRST_CARD]);
+        let moved = (log.iter())
+            .find(|f| u64::from(f[0]) == c::MSG_MOVE)
+            .unwrap();
+        assert_eq!(moved[1], want);
+    }
+}

@@ -59,6 +59,17 @@ impl Duel {
         }
     }
 
+    /// The order monsters Summoned together get their zones in: upstream's, or that of the picks if the player picked
+    /// them all in a duel by the original's rules (md A63).
+    pub(super) fn sort_to_summon(&self, cards: &mut [CardId]) {
+        cards.sort_by(|&a, &b| self.card_operation_less(a, b));
+        let picked = &self.core.selection.picked;
+        if self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) && cards.iter().all(|id| picked.contains(id))
+        {
+            cards.sort_by_key(|id| picked.iter().position(|p| p == id));
+        }
+    }
+
     /// The cards a monster was Summoned with, in the order they moved in a duel by the original's rules (md A56).
     pub(super) fn materials_as_moved(&self, materials: &[CardId]) -> Vec<CardId> {
         let mut cards = materials.to_vec();

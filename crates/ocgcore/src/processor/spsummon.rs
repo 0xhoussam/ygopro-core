@@ -754,7 +754,7 @@ impl Duel {
                     .into_iter()
                     .partition(|&x| self.cards[x.0 as usize].summon_player == Some(tp));
                 if !cvs.is_empty() {
-                    cvs.sort_by(|&a, &b| self.card_operation_less(a, b));
+                    self.sort_to_summon(&mut cvs);
                     self.core.hint_timing[usize::from(tp.id())] |= timing::SPSUMMON;
                     for pcard in cvs {
                         self.proc.emplace(Unit::SpSummonStep {
@@ -765,7 +765,7 @@ impl Duel {
                     }
                 }
                 if !cvo.is_empty() {
-                    cvo.sort_by(|&a, &b| self.card_operation_less(a, b));
+                    self.sort_to_summon(&mut cvo);
                     self.core.hint_timing[usize::from(tp.opponent().id())] |= timing::SPSUMMON;
                     for pcard in cvo {
                         self.proc.emplace(Unit::SpSummonStep {

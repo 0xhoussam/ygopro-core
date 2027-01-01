@@ -1957,6 +1957,13 @@ impl Duel {
         }
     }
 
+    /// The card that gives `card` the effect `e` with an `EFFECT_TYPE_GRANT`: the copy itself belongs to `card`.
+    pub(crate) fn granter(&self, card: CardId, e: EffectId) -> Option<CardId> {
+        (self.field.effects.grant.iter())
+            .find(|(_, gained)| gained.contains(&(card, e)))
+            .and_then(|(grant, _)| self.effects[grant.0 as usize].handler)
+    }
+
     /// Fork (md A71): a lasting Trap whose activation was to Special Summon it and that is still in the Spell & Trap Zone
     /// (no free Monster Zone when it resolved). It goes to the GY, as in the original; its effect negated, it stays.
     fn trap_monster_failed(&self, link: &Chain, handler: CardId) -> bool {
@@ -3777,16 +3784,10 @@ impl Duel {
         let equipped = |by: Option<CardId>| {
             by.is_some_and(|by| self.cards[by.0 as usize].equiping_target == Some(monster))
         };
-        // (the copy a grant gives belongs to the monster: the grant names the card behind it)
-        let granter = |e: EffectId| {
-            (self.field.effects.grant.iter())
-                .find(|(_, gained)| gained.contains(&(monster, e)))
-                .and_then(|(grant, _)| self.effects[grant.0 as usize].handler)
-        };
         if ([&card.effects.single, &card.effects.field].iter())
             .flat_map(|x| x.0.iter())
             .filter_map(picked)
-            .any(|(e, d)| equipped(d.owner) || equipped(granter(e)))
+            .any(|(e, d)| equipped(d.owner) || equipped(self.granter(monster, e)))
         {
             return true;
         }

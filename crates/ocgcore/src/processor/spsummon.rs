@@ -1670,7 +1670,7 @@ impl Duel {
             SpSummonRuleStep::GroupCost => {
                 let proc = proc_effect.expect("a procedure was chosen");
                 let g = group.expect("the group was created at step 20");
-                let container = self.groups[g.0 as usize].container.clone();
+                let container = self.procedure_group(g);
                 let pcard = container[*it];
                 self.card_enable_field_effect(pcard, false);
                 {
@@ -1741,7 +1741,7 @@ impl Duel {
             }
             SpSummonRuleStep::GroupNext => {
                 let g = group.expect("the group was created at step 20");
-                let pcard = self.groups[g.0 as usize].container[*it];
+                let pcard = self.procedure_group(g)[*it];
                 *it += 1;
                 let k = &self.cards[pcard.0 as usize];
                 let code = if u64::from(k.position) & c::POS_FACEDOWN == 0 {

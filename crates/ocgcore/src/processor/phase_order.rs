@@ -7,7 +7,7 @@
 //! 1. both players get a window for fast effects, the turn player first, again after each chain;
 //! 2. the waiting effects come one at a time, the turn player's first, in the order of a list of cards
 //!    (`Duel.MdPhaseOrder`). One that must be used starts its chain, another is asked about on its own. A no goes on with
-//!    the next one, anything that happens goes back to 1. Each is offered once in a phase, and a no to the effect in
+//!    the next one, anything that happens goes back to 1. Each is offered until the player says no, and a no to the effect in
 //!    the GY of some cards (`Duel.MdDeclinedByCard`, md A60) counts for the player's other copies there too;
 //! 3. in the End Phase, the hand limit; after a discard, 2 again.
 
@@ -26,7 +26,7 @@ use crate::types::Player;
 pub(crate) struct PhaseAsk {
     /// The windows are over: the waiting effects come.
     waiting: bool,
-    /// The effects already offered, with the field id of their card (a card that comes back is a new one).
+    /// The effects the player declined and the ones that had to be used, with the field id of their card (a card that comes back is a new one).
     asked: Vec<(EffectId, u32)>,
     /// The cards of `Duel.MdDeclinedByCard` whose effect in the GY a player declined.
     declined: Vec<(Player, u32)>,
@@ -111,6 +111,7 @@ impl Duel {
         let tp = self.infos.turn_player;
         let player = if is_opponent { tp.opponent() } else { tp };
         let offered = self.core.chains.select_chains[0].triggering_effect;
+        ask.asked.push(self.asked_key(offered));
         if let Some(code) = self.declined_as(offered) {
             ask.declined.push((player, code));
         }
@@ -209,7 +210,8 @@ impl Duel {
             *is_opponent = player != tp;
             self.effects[next.effect.0 as usize].id = self.field.next_field_id();
             self.core.chains.select_chains = vec![Chain::new(next.effect)];
-            if next.trigger {
+            // One the player uses is offered again, as long as it can be used: "each of these effects once per turn".
+            if next.trigger && !next.optional {
                 ask.asked.push(self.asked_key(next.effect));
             }
             if !next.optional {

@@ -204,7 +204,8 @@ impl Duel {
                 .any(|&event| self.core.window_triggers.contains(&(code, event)))
         };
         // an effect another card gives is not the card's own
-        d.handler.filter(|_| d.handler == d.owner).is_some_and(|h| {
+        let own = |h: &_| d.owner == Some(*h) && self.granter(*h, e).is_none();
+        d.handler.filter(own).is_some_and(|h| {
             let data = &self.cards[h.0 as usize].data;
             listed(data.code) || listed(data.alias)
         })

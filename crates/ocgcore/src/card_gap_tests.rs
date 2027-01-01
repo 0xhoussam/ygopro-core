@@ -1727,7 +1727,7 @@ fn waiting_effects_come_one_by_one_after_the_window() {
     let must = c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_TRIGGER_F;
     let script = format!(
         "local mz, phase = {mz}, {phase}
-         effect(c0,{trigger},phase,mz,1)
+         effect(c0,{trigger},phase,mz,1,function(e) e:SetCountLimit(1) end)
          effect(c1,{trigger},phase,mz,2)
          effect(c2,{must},phase,mz,3)
          effect(c3,{trigger},phase,mz,4)
@@ -2060,14 +2060,28 @@ fn waiting_triggers_are_listed_in_the_order_they_were_raised() {
 )]
 fn a_window_trigger_is_offered_with_the_fast_effects() {
     let run = |listed: &str| {
+        let granted = listed == "granted";
         let script = format!(
-            "local a = Effect.CreateEffect(c0); a:SetType({ignition}); a:SetRange({zone})
+            "if {granted} then
+                 local own = effect
+                 function effect(card, kind, code, range, number, more)
+                     if card ~= c2 then return own(card, kind, code, range, number, more) end
+                     local e = Effect.CreateEffect(c0); e:SetType(kind); e:SetCode(code); e:SetRange(range)
+                     more(e)
+                     local g = Effect.CreateEffect(c0); g:SetType({grant}); g:SetRange(range)
+                     g:SetTargetRange(range, 0); g:SetTarget(function(_, x) return x == c2 end)
+                     g:SetLabelObject(e); c0:RegisterEffect(g)
+                 end
+             end
+             local a = Effect.CreateEffect(c0); a:SetType({ignition}); a:SetRange({zone})
              a:SetOperation(function(e, tp) Duel.RaiseEvent(c0, 0x10000007, e, 0, tp, tp, 0) end)
              c0:RegisterEffect(a)
              for i, card in ipairs({{c1, c2}}) do
                  effect(card, {trigger}, 0x10000007, {zone}, i, function(e) e:SetProperty(0x10000) end)
              end
-             Duel.MdWindowTriggers('{listed}')",
+             Duel.MdWindowTriggers('{}')",
+            if granted { "12" } else { listed },
+            grant = c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_GRANT,
             ignition = c::EFFECT_TYPE_IGNITION,
             trigger = c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_TRIGGER_O,
             zone = c::LOCATION_MZONE,
@@ -2097,6 +2111,8 @@ fn a_window_trigger_is_offered_with_the_fast_effects() {
     assert_eq!(run("12"), apart);
     assert_eq!(run("12:268435463"), apart);
     assert_eq!(run("12:5")[1], ("triggers", 2));
+    // an effect another card gives it is not the card's own
+    assert_eq!(run("granted")[1], ("triggers", 2));
 }
 
 /// The player of an effect that switches control picks both zones, the one on his side first (md A69).
@@ -2542,6 +2558,61 @@ fn an_effect_the_original_does_not_list_for_a_phase_is_in_the_window() {
         c::PHASE_END
     );
     assert_eq!(run(&shared, &[END, 0, 0, 0]), (vec![], vec![10, 11, 12]));
+}
+
+/// "You can activate each of these effects once per turn": one used is offered again, one declined is not (md A46).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn an_effect_used_in_a_phase_is_offered_again() {
+    let script = format!(
+        "effect(c0, {}, {}, {}, 1)",
+        c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_TRIGGER_O,
+        c::EVENT_PHASE | c::PHASE_END,
+        c::LOCATION_MZONE,
+    );
+    let (log, _) = original_run(&[(10, Location::MZONE, 0)], &script, "", &[7, 1, 1, 0]);
+    let asked = (log.iter()).filter(|f| u64::from(f[0]) == c::MSG_SELECT_EFFECTYN);
+    assert_eq!(asked.count(), 3);
+}
+
+/// The monsters of a Pendulum Summon get their zones in the order of the picks (md A72).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_pendulum_summon_places_the_monsters_in_the_order_of_the_picks() {
+    for (first, second, want) in [("c1", "c2", [11, 12]), ("c2", "c1", [12, 11])] {
+        let script = format!(
+            "local a = Effect.CreateEffect(c0); a:SetType({}); a:SetCode({}); a:SetRange({})
+             a:SetProperty(0x40400)
+             a:SetCondition(function() return true end)
+             a:SetOperation(function(e, tp, eg, ep, ev, re, r, rp, c, sg)
+                 sg:Merge(Group.FromCards({first}):Select(tp, 1, 1, nil))
+                 sg:Merge(Group.FromCards({second}):Select(tp, 1, 1, nil))
+             end)
+             a:SetValue({})
+             c0:RegisterEffect(a)",
+            c::EFFECT_TYPE_FIELD,
+            c::EFFECT_SPSUMMON_PROC_G,
+            c::LOCATION_MZONE,
+            0x4a00_0000,
+        );
+        let cards = [
+            (10, Location::MZONE, 1),
+            (11, Location::HAND, 0),
+            (12, Location::HAND, 1),
+        ];
+        let (log, _) = original_run(&cards, &script, "", &[1, FIRST_CARD, FIRST_CARD, 1, 1]);
+        let moved: Vec<u8> = (log.iter())
+            .filter(|f| u64::from(f[0]) == c::MSG_MOVE)
+            .map(|f| f[1])
+            .collect();
+        assert_eq!(moved[..2], want);
+    }
 }
 
 /// A monster picked for an effect's Normal Summon can be changed at the question of its Tributes (md A65).

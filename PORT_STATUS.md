@@ -93,6 +93,7 @@ is created, via the `emit!` macro, and at the end of `process`; `Card::stat_repo
 | An activated Spell/Trap loses `STATUS_LEAVE_CONFIRMED` when its move starts, so that "return it to the hand instead" applies to it; upstream refuses it (md A70, all duels) | `an_activated_spell_is_returned_to_the_hand_instead` |
 | A lasting Trap whose activation Special Summons it and that is still in the Spell & Trap Zone once it resolved goes to the GY; if its effect was negated it stays (md A71, `DUEL_MD_CHAIN_EFFECT`) | `a_trap_monster_that_is_not_summoned_goes_to_the_gy` |
 | A hint effect (code 0) with `EFFECT_FLAG_SINGLE_RANGE` is admitted; it stopped the duel (all duels) | `a_hint_effect_may_carry_the_single_range_flag` |
+| The monsters of a Pendulum Summon get their zones in the order they were picked, if the player picked them all (md A72, `DUEL_MD_CHAIN_EFFECT`) | `a_pendulum_summon_places_the_monsters_in_the_order_of_the_picks` |
 | `Card.IsPreviousLocation(LOCATION_PZONE)` looks at the previous Pendulum Zone, as upstream | none |
 
 `EFFECT_UNSTOPPABLE_ATTACK` (code 404, a single effect) is now admitted by the effect-support gate (its consumers in battle were

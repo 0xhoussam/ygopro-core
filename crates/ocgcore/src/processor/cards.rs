@@ -70,6 +70,17 @@ impl Duel {
         }
     }
 
+    /// The monsters of a Pendulum Summon, in upstream's order or that of the picks (md A72).
+    pub(super) fn procedure_group(&self, group: crate::ids::GroupId) -> Vec<CardId> {
+        let mut cards = self.groups[group.0 as usize].container.clone();
+        let picked = &self.core.selection.picked;
+        if self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) && cards.iter().all(|id| picked.contains(id))
+        {
+            cards.sort_by_key(|id| picked.iter().position(|p| p == id));
+        }
+        cards
+    }
+
     /// The cards a monster was Summoned with, in the order they moved in a duel by the original's rules (md A56).
     pub(super) fn materials_as_moved(&self, materials: &[CardId]) -> Vec<CardId> {
         let mut cards = materials.to_vec();

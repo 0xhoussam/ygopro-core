@@ -225,6 +225,9 @@ impl Duel {
             let link = &mut self.core.chains.new_chains[0];
             link.triggering_effect = e;
             link.evt.event_code = code;
+        } else if chosen.triggering_player > 1 {
+            // A window of a phase completes the link it takes: player, event and state are those of the card (md A66).
+            self.core.chains.new_chains[0].triggering_effect = e;
         } else {
             self.core
                 .triggers
@@ -402,10 +405,10 @@ impl Duel {
     /// `Duel.SelectOption` in a read-only run: notes its options. False outside one.
     pub(crate) fn note_first_choice(&mut self, player: u8, options: &[u64]) -> bool {
         let first = &mut self.core.first;
-        let all = std::mem::take(&mut first.all);
         if !first.looking {
             return false;
         }
+        let all = std::mem::take(&mut first.all);
         if player == first.looker && !options.is_empty() {
             let same = all
                 .iter()
@@ -435,6 +438,20 @@ impl Duel {
         };
         self.core.selection.select_options = options.to_vec();
         self.set_returns_i32(at as i32);
+        true
+    }
+
+    /// A question with one answer is not asked: the original takes it (md A67). With closed options beside it
+    /// (`Duel.MdOptions`) it is.
+    pub(crate) fn take_only_answer(&mut self, options: &[u64]) -> bool {
+        let all = std::mem::take(&mut self.core.first.all);
+        let beside = all.iter().any(|o| !o.1)
+            && (all.iter().filter(|o| o.1).map(|o| o.0)).eq(options.iter().copied());
+        if options.len() != 1 || beside || !self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
+            return false;
+        }
+        self.core.selection.select_options = options.to_vec();
+        self.set_returns_i32(0);
         true
     }
 

@@ -8,6 +8,7 @@
 
 use crate::api::{Duel, LogKind};
 use crate::card::Card;
+use crate::effects::in_range;
 use crate::ids::{CardId, EffectId, GroupId};
 use crate::processor::Flow;
 use crate::processor::{AddChainStep, SolveChainStep, SolveContinuousStep, Unit};
@@ -3795,9 +3796,12 @@ impl Duel {
             let card = &self.cards[handler.0 as usize];
             let own = |d: &EffectData| d.flag[0] & INITIAL != 0;
             let all = self.descriptions_in_class(card, class, own);
-            // (a trigger is not picked from the card)
+            // (a trigger is not picked from the card, nor is an effect of another place)
+            let here = |d: &EffectData| {
+                u64::from(d.kind) & c::EFFECT_TYPE_ACTIVATE != 0 || in_range(d, card, false)
+            };
             let picked = self.descriptions_in_class(card, class, |d| {
-                own(d) && u64::from(d.kind) & TRIGGERS == 0
+                own(d) && u64::from(d.kind) & TRIGGERS == 0 && here(d)
             });
             for (ordinal, &description) in all.iter().enumerate() {
                 if picked.contains(&description) && !offered.contains(&description) {

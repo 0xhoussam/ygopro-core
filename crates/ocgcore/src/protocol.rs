@@ -195,6 +195,8 @@ pub enum Response {
     SpellSet(usize),
     /// Idle or battle: activate the `n`th effect.
     Activate(usize),
+    /// Idle or battle: activate the card of the `n`th effect, and choose its effect once it is in its zone.
+    ActivateWhich(usize),
     /// Idle: go to the Battle Phase.
     ToBattle,
     /// Battle: attack with the `n`th monster.
@@ -207,6 +209,8 @@ pub enum Response {
     Shuffle,
     /// Chain, option or number declaration: the `n`th choice.
     Index(usize),
+    /// Chain: activate the card of the `n`th option, and choose its effect once it is in its zone.
+    IndexWhich(usize),
     /// Chain: do not chain anything.
     Pass,
     /// Yes (`true`) or no.
@@ -582,6 +586,7 @@ fn free_zones(player: u8, flag: u32) -> Vec<ZoneChoice> {
 }
 
 fn encode(shape: &Shape, response: &Response) -> Result<Vec<u8>, InvalidResponse> {
+    use crate::types::constants::ASK_WHICH;
     let i32le = |v: i32| v.to_le_bytes().to_vec();
     let command = |cmd: u32, index: usize| -> Result<Vec<u8>, InvalidResponse> {
         let index = u32::try_from(index)
@@ -589,6 +594,13 @@ fn encode(shape: &Shape, response: &Response) -> Result<Vec<u8>, InvalidResponse
             .filter(|i| *i <= 0xffff)
             .ok_or_else(|| InvalidResponse::Illegal("index out of range".into()))?;
         Ok(((index << 16) | cmd).to_le_bytes().to_vec())
+    };
+    // (the flag is bit 14 of a command's index)
+    let which = |cmd: u32, index: usize| -> Result<Vec<u8>, InvalidResponse> {
+        if index >= (ASK_WHICH >> 16) as usize {
+            return illegal("index out of range");
+        }
+        command(cmd | ASK_WHICH as u32, index)
     };
     let in_list = |index: usize, len: usize, what: &str| {
         if index < len {
@@ -621,6 +633,9 @@ fn encode(shape: &Shape, response: &Response) -> Result<Vec<u8>, InvalidResponse
         (Shape::Idle { counts, .. }, Response::Activate(i)) => {
             in_list(*i, counts[5], "activation").and_then(|()| command(5, *i))
         }
+        (Shape::Idle { counts, .. }, Response::ActivateWhich(i)) => {
+            in_list(*i, counts[5], "activation").and_then(|()| which(5, *i))
+        }
         (Shape::Idle { to_battle, .. }, Response::ToBattle) => {
             if *to_battle {
                 command(6, 0)
@@ -645,6 +660,9 @@ fn encode(shape: &Shape, response: &Response) -> Result<Vec<u8>, InvalidResponse
         (Shape::Battle { activate, .. }, Response::Activate(i)) => {
             in_list(*i, *activate, "activation").and_then(|()| command(0, *i))
         }
+        (Shape::Battle { activate, .. }, Response::ActivateWhich(i)) => {
+            in_list(*i, *activate, "activation").and_then(|()| which(0, *i))
+        }
         (Shape::Battle { attack, .. }, Response::Attack(i)) => {
             in_list(*i, *attack, "attacker").and_then(|()| command(1, *i))
         }
@@ -664,6 +682,9 @@ fn encode(shape: &Shape, response: &Response) -> Result<Vec<u8>, InvalidResponse
         }
         (Shape::Chain { options, .. }, Response::Index(i)) => {
             in_list(*i, *options, "chain option").map(|()| i32le(*i as i32))
+        }
+        (Shape::Chain { options, .. }, Response::IndexWhich(i)) => {
+            in_list(*i, *options, "chain option").map(|()| i32le(*i as i32 | ASK_WHICH))
         }
         (Shape::Chain { forced, .. }, Response::Pass) => {
             if *forced {
@@ -898,12 +919,14 @@ impl Response {
             Self::MonsterSet(_) => "MonsterSet",
             Self::SpellSet(_) => "SpellSet",
             Self::Activate(_) => "Activate",
+            Self::ActivateWhich(_) => "ActivateWhich",
             Self::ToBattle => "ToBattle",
             Self::Attack(_) => "Attack",
             Self::ToMain2 => "ToMain2",
             Self::ToEnd => "ToEnd",
             Self::Shuffle => "Shuffle",
             Self::Index(_) => "Index",
+            Self::IndexWhich(_) => "IndexWhich",
             Self::Pass => "Pass",
             Self::Bool(_) => "Bool",
             Self::Cards(_) => "Cards",

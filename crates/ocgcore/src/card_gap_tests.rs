@@ -8,8 +8,9 @@ use std::borrow::Cow;
 
 const SPELL_TOKEN: u32 = 50;
 const SPELL: u32 = 51;
+const TRAP: u32 = 52;
 
-/// Every card is a Level 4 Normal Monster, except [`SPELL_TOKEN`] and [`SPELL`].
+/// Every card is a Level 4 Normal Monster, except [`SPELL_TOKEN`], [`SPELL`] and [`TRAP`].
 struct Data;
 impl Host for Data {
     fn card_data(&mut self, code: u32) -> Option<CardData> {
@@ -17,6 +18,8 @@ impl Host for Data {
             c::TYPE_SPELL | c::TYPE_TOKEN
         } else if code == SPELL {
             c::TYPE_SPELL
+        } else if code == TRAP {
+            c::TYPE_TRAP
         } else {
             c::TYPE_MONSTER | c::TYPE_NORMAL
         };
@@ -1417,14 +1420,17 @@ fn a_player_effect_shows_what_its_cards_rule_names() {
     assert_eq!(one("3,'S',''", "", plain), None);
 }
 
-/// [`Data`] with the script of [`SPELL`].
+/// [`Data`] with the script of [`SPELL`] or [`TRAP`].
 struct Spell(String);
 impl Host for Spell {
     fn card_data(&mut self, code: u32) -> Option<CardData> {
         Data.card_data(code)
     }
     fn load_script(&mut self, name: &str) -> Option<Cow<'_, [u8]>> {
-        (name == format!("c{SPELL}.lua")).then(|| Cow::Borrowed(self.0.as_bytes()))
+        let ours = [SPELL, TRAP].map(|k| format!("c{k}.lua"));
+        (ours.iter().any(|n| n == name)
+            && self.0.contains(&name.replace(".lua", ".initial_effect")))
+        .then(|| Cow::Borrowed(self.0.as_bytes()))
     }
 }
 
@@ -1564,6 +1570,110 @@ fn the_effect_of_a_placed_card_is_chosen_there() {
     let (log, mut d) = run(&[5]);
     assert!(!of_kinds(&log, &kinds).contains(&FIRST));
     assert_eq!(used(&mut d), 1);
+}
+
+/// A question with one answer is not asked, unless closed options stand beside it (md A67).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_question_with_one_answer_is_not_asked() {
+    let asked = |question: &str| {
+        let script = format!(
+            "effect(c0,{},0,{},9,function(e)
+                 e:SetOperation(function(e,tp) {question} used = 1 end)
+             end)",
+            c::EFFECT_TYPE_IGNITION,
+            c::LOCATION_MZONE
+        );
+        let (log, mut d) = original_run(&[(11, Location::MZONE, 0)], &script, "", &[5, 0]);
+        assert_eq!(d.script_global_integer("used").unwrap(), 1, "{question}");
+        of_kinds(&log, &[c::MSG_SELECT_OPTION, c::MSG_ANNOUNCE_NUMBER]).len()
+    };
+    assert_eq!(asked("assert(Duel.SelectOption(tp,20)==0)"), 0);
+    assert_eq!(asked("assert(Duel.AnnounceNumber(tp,4)==4)"), 0);
+    assert_eq!(asked("Duel.SelectOption(tp,20,30)"), 1);
+    assert_eq!(asked("Duel.AnnounceNumber(tp,4,5)"), 1);
+    let closed = "Duel.MdOptions(20,30|1<<62) Duel.SelectOption(tp,20)";
+    assert_eq!(asked(closed), 1);
+}
+
+/// Which effect of a Set Trap is used is asked in a response window too, when only one of them can be used.
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn the_effect_of_a_set_trap_is_chosen_in_a_window() {
+    let run = |before: &[i32], closed: u32| {
+        let trap = format!(
+            "function c{TRAP}.initial_effect(c)
+                 for number = 1, 2 do
+                     local e = Effect.CreateEffect(c); e:SetType({}); e:SetCode({})
+                     e:SetDescription(number); e:SetCountLimit(1,7,{})
+                     if number == {closed} then e:SetCondition(function() return false end) end
+                     e:SetOperation(function(e, tp) used = used * 10 + number + tp * 100 end)
+                     c:RegisterEffect(e)
+                 end
+             end",
+            c::EFFECT_TYPE_ACTIVATE,
+            c::EVENT_FREE_CHAIN,
+            c::EFFECT_COUNT_CODE_OATH,
+        );
+        let script = format!(
+            "effect(c1,{},0,{},9,function(e) e:SetCountLimit(1) end)",
+            c::EFFECT_TYPE_IGNITION,
+            c::LOCATION_MZONE
+        );
+        let cards = [(TRAP, Location::SZONE, 0), (11, Location::MZONE, 0)];
+        let open = 2 - i32::from(closed == 2) - 1;
+        let answers = [before, &[c::ASK_WHICH, open]].concat();
+        original_run(&cards, &script, &trap, &answers)
+    };
+    // in the Draw Phase, and in answer to an effect of the Main Phase
+    let chained = [-1, -1, 5];
+    for (before, closed, used) in [
+        (&[][..], 0, 2),
+        (&[], 1, 2),
+        (&[], 2, 1),
+        (&chained, 0, 29),
+        (&chained, 1, 29),
+        (&chained, 2, 19),
+    ] {
+        let (log, mut d) = run(before, closed);
+        let asked = of_kinds(&log, &[c::MSG_SELECT_FIRST]);
+        assert_eq!(asked.len(), 1, "{closed}");
+        assert_eq!(d.script_global_integer("used").unwrap(), used, "{closed}");
+    }
+}
+
+/// An effect the card has in another place is no closed choice beside the one offered (md A66).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn an_effect_of_another_place_is_not_a_closed_choice() {
+    let closed = |second: u64| {
+        let spell = format!(
+            "function c{SPELL}.initial_effect(c)
+                 for number, range in ipairs{{{hand},{second}}} do
+                     local e = Effect.CreateEffect(c); e:SetType({ignition}); e:SetRange(range)
+                     e:SetDescription(number)
+                     if number == 2 then e:SetCondition(function() return false end) end
+                     c:RegisterEffect(e)
+                 end
+             end",
+            hand = c::LOCATION_HAND,
+            ignition = c::EFFECT_TYPE_IGNITION,
+        );
+        let (log, _) = original_run(&[(SPELL, Location::HAND, 0)], "", &spell, &[]);
+        assert!(!of_kinds(&log, &[c::MSG_SELECT_IDLECMD]).is_empty());
+        of_kinds(&log, &[c::MSG_EFFECTS_CLOSED]).len()
+    };
+    assert_eq!(closed(c::LOCATION_HAND), 1);
+    assert_eq!(closed(c::LOCATION_GRAVE), 0);
 }
 
 /// The effects that wait for the End Phase come one at a time after its windows (md A46).

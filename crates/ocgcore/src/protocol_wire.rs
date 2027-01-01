@@ -120,6 +120,14 @@ impl Response {
                 o.push(5);
                 put_u32(&mut o, *n)
             }
+            Self::ActivateWhich(n) => {
+                o.push(28);
+                put_u32(&mut o, *n)
+            }
+            Self::IndexWhich(n) => {
+                o.push(29);
+                put_u32(&mut o, *n)
+            }
             Self::ToBattle => o.push(6),
             Self::Attack(n) => {
                 o.push(7);
@@ -242,6 +250,8 @@ impl Response {
             }),
             26 => Self::AskLater,
             27 => Self::AskPlaced,
+            28 => Self::ActivateWhich(r.index()?),
+            29 => Self::IndexWhich(r.index()?),
             v => return Err(WireError::Unknown(v)),
         };
         r.done()?;
@@ -323,6 +333,8 @@ mod tests {
             Response::ToEnd,
             Response::Shuffle,
             Response::Index(70_000),
+            Response::ActivateWhich(3),
+            Response::IndexWhich(4),
             Response::Pass,
             Response::Bool(true),
             Response::Bool(false),

@@ -5113,7 +5113,9 @@ impl Duel {
                 chain.triggering_player = check_player.id();
                 self.core.chains.new_chains.push(chain);
                 self.cards[handler.0 as usize].status |= c::STATUS_CHAINING as u32;
-                self.effect_dec_count(e, check_player.id());
+                if !self.is_effect_open() {
+                    self.effect_dec_count(e, check_player.id());
+                }
                 self.core.chains.select_chains.clear();
                 self.proc.emplace(Unit::AddChain);
                 let quick_player = if self.field.is_flag(c::DUEL_INVERTED_QUICK_PRIORITY) {

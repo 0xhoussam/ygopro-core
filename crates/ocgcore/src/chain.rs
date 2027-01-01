@@ -3801,9 +3801,12 @@ impl Duel {
         {
             return true;
         }
+        // an answer to an activation has no event to check its condition with
         let of_materials: Vec<EffectId> = (card.xyz_materials.iter())
             .flat_map(|m| self.cards[m.0 as usize].effects.xmaterial.0.iter())
-            .filter_map(|x| picked(x).map(|x| x.0))
+            .filter_map(picked)
+            .filter(|(_, d)| u64::from(d.code) != c::EVENT_CHAINING)
+            .map(|x| x.0)
             .collect();
         let evt = TEvent::default();
         (of_materials.into_iter())

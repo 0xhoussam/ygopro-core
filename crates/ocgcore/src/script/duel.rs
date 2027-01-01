@@ -3696,6 +3696,13 @@ fn md_foreign(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// Fork extension (md A77): `Duel.MdReplayAttack()`: the attack in progress is replayed: its player chooses the attack
+/// target again, or stops the attack.
+fn md_replay_attack(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    duel(cx)?.md_replay_attack();
+    Ok(Flow::Return)
+}
+
 /// Fork extension (md A68): `Duel.MdWindowTriggers(codes)`, separated by commas: the cards whose optional triggers on the
 /// field are offered in the player's window, with the fast effects. `code:event` names those of one event.
 fn md_window_triggers(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
@@ -4722,6 +4729,7 @@ pub fn register(state: &mut State) {
             ("MdPhaseOrder", md_phase_order),
             ("MdDeclinedByCard", md_declined_by_card),
             ("MdForeign", md_foreign),
+            ("MdReplayAttack", md_replay_attack),
             ("MdWindowTriggers", md_window_triggers),
             ("MdShowRule", md_show_rule),
             ("DiscardHand", discard_hand),

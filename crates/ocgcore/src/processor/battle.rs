@@ -698,6 +698,15 @@ impl Duel {
         );
     }
 
+    /// Fork (md A77): `Duel.MdReplayAttack()`. An attack that has reached the Damage Step is not replayed.
+    pub(crate) fn md_replay_attack(&mut self) {
+        let in_damage = self.infos.phase == c::PHASE_DAMAGE as u32
+            || self.infos.phase == c::PHASE_DAMAGE_CAL as u32;
+        if self.core.battle.attacker.is_some() && !in_damage {
+            self.core.battle.attack_rollback = true;
+        }
+    }
+
     /// Upstream: `Adjust` step 14, "attack cancel".
     fn adjust_attack_cancel(&mut self) {
         let Some(attacker) = self.core.battle.attacker else {

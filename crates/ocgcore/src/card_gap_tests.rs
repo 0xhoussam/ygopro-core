@@ -48,6 +48,18 @@ fn play(
     idle: &[i32],
     position: i32,
 ) -> Duel {
+    play_with(0, code, location, pos, script, idle, position)
+}
+
+fn play_with(
+    flags: u64,
+    code: u32,
+    location: Location,
+    pos: Position,
+    script: &str,
+    idle: &[i32],
+    position: i32,
+) -> Duel {
     let card = |code, location, sequence, position| NewCard {
         team: Player::One,
         duelist: 0,
@@ -59,6 +71,7 @@ fn play(
     };
     let mut d = Duel::builder(Data)
         .seed([1, 2, 3, 4])
+        .flags(flags)
         .card(card(code, location, 0, pos))
         .card(card(2, Location::MZONE, 3, Position::FACEUP_ATTACK))
         .card(card(3, Location::DECK, 0, Position::FACEDOWN_DEFENSE))
@@ -93,16 +106,26 @@ fn play(
         match status {
             crate::Status::Continue => {}
             crate::Status::Awaiting => {
-                let prompt = crate::wire::frames(&messages).unwrap().last().unwrap()[0];
+                let frames = crate::wire::frames(&messages).unwrap();
+                let frame = frames.last().unwrap();
+                let prompt = frame[0];
                 let answer = match u64::from(prompt) {
                     c::MSG_SELECT_IDLECMD => match idle.next() {
                         Some(&answer) => answer,
                         None => break,
                     },
                     c::MSG_SELECT_POSITION => position,
-                    c::MSG_SELECT_CHAIN => -1,
-                    // player 1, Spell/Trap Zone, sequence 0
-                    c::MSG_SELECT_PLACE => i32::from_le_bytes([0, field::SZONE, 0, 0]),
+                    // a mandatory effect is taken
+                    c::MSG_SELECT_CHAIN => i32::from(frame[3] != 0) - 1,
+                    // player 1, sequence 0 of the Spell & Trap Zones, or of the Monster Zones if those are offered
+                    c::MSG_SELECT_PLACE => {
+                        let zone = if frame[3] & 1 == 0 {
+                            field::MZONE
+                        } else {
+                            field::SZONE
+                        };
+                        i32::from_le_bytes([0, zone, 0, 0])
+                    }
                     other => panic!("unexpected prompt {other}"),
                 };
                 d.respond(&answer.to_le_bytes());
@@ -2708,6 +2731,113 @@ fn a_trigger_about_a_flipped_attack_target_waits_for_the_damage() {
     }
     assert_eq!(log.last(), Some(&c::MSG_SELECT_EFFECTYN), "{:?}", d.error());
     assert!(log.contains(&c::MSG_BATTLE), "{log:?}");
+}
+
+/// An effect about the Summon of its own monster is not activated once the monster has left the field (md A78).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn an_effect_about_its_own_summon_needs_the_monster_on_the_field() {
+    for (flags, after, want) in [
+        (0, "", 1),
+        (c::DUEL_MD_CHAIN_EFFECT, "", 1),
+        (c::DUEL_MD_CHAIN_EFFECT, "Duel.SendtoGrave(c0, 0x40)", 0),
+        (0, "Duel.SendtoGrave(c0, 0x40)", 1),
+    ] {
+        let script = format!(
+            "local a = effect({}, {}); a:SetProperty(0x10000); a:SetOperation(count); c0:RegisterEffect(a)
+             local b = Effect.CreateEffect(c1); b:SetType({}); b:SetRange({})
+             b:SetOperation(function() Duel.SpecialSummon(c0, 0, 0, 0, true, true, 1); {after} end)
+             c1:RegisterEffect(b)",
+            SINGLE | c::EFFECT_TYPE_TRIGGER_F,
+            c::EVENT_SPSUMMON_SUCCESS,
+            c::EFFECT_TYPE_IGNITION,
+            c::LOCATION_MZONE,
+        );
+        let mut d = play_with(
+            flags,
+            1,
+            Location::HAND,
+            Position::FACEDOWN_DEFENSE,
+            &script,
+            &[5],
+            0,
+        );
+        assert_eq!(ran(&mut d), want, "{flags:#x} {after}");
+    }
+}
+
+/// `Duel.MdReplayAttack()`: the player is asked whether to go on with the attack (md A77).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn an_effect_can_replay_an_attack() {
+    let card = |owner, code, location, sequence, position| NewCard {
+        team: owner,
+        duelist: 0,
+        controller: owner,
+        code,
+        location,
+        sequence,
+        position,
+    };
+    let (one, two) = (Player::One, Player::Two);
+    let mut b = Duel::builder(Data)
+        .seed([1, 2, 3, 4])
+        .flags(c::DUEL_MD_CHAIN_EFFECT | c::DUEL_ATTACK_FIRST_TURN)
+        .card(card(one, 1, Location::MZONE, 0, Position::FACEUP_ATTACK))
+        .card(card(two, 2, Location::MZONE, 0, Position::FACEUP_ATTACK))
+        .card(card(two, 5, Location::GRAVE, 0, Position::FACEUP_ATTACK));
+    for (player, s) in (0..8).flat_map(|s| [(one, s), (two, s)]) {
+        b = b.card(card(
+            player,
+            3,
+            Location::DECK,
+            s,
+            Position::FACEDOWN_DEFENSE,
+        ));
+    }
+    let mut d = b.build().unwrap();
+    let h = d.cards[2].lua.clone();
+    d.lua_mut().set_global_object("c2", &h);
+    let script = format!(
+        "local e = Effect.CreateEffect(c2); e:SetType({}); e:SetCode({}); e:SetRange({})
+         e:SetCondition(function() return not done end)
+         e:SetOperation(function() done=true; Duel.MdReplayAttack() end); c2:RegisterEffect(e)",
+        c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_TRIGGER_F,
+        c::EVENT_ATTACK_ANNOUNCE,
+        c::LOCATION_GRAVE,
+    );
+    assert!(d.load_script("=t", script.as_bytes()), "{:?}", d.error());
+    d.start();
+    let mut log = Vec::new();
+    for _ in 0..200 {
+        let status = d.process();
+        let mut last = 0;
+        for f in crate::wire::frames(&d.take_messages()).unwrap() {
+            last = u64::from(f[0]);
+            log.push(last);
+        }
+        if status == crate::Status::Awaiting {
+            let answer: i32 = match last {
+                c::MSG_SELECT_YESNO => break,
+                c::MSG_SELECT_CARD => {
+                    d.respond(&[0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+                    continue;
+                }
+                c::MSG_SELECT_IDLECMD => 6,
+                c::MSG_SELECT_BATTLECMD => 1,
+                _ => -1,
+            };
+            d.respond(&answer.to_le_bytes());
+        }
+    }
+    assert_eq!(log.last(), Some(&c::MSG_SELECT_YESNO), "{:?}", d.error());
+    assert!(!log.contains(&c::MSG_BATTLE), "{log:?}");
 }
 
 /// The monsters of a Pendulum Summon get their zones in the order of the picks (md A72).

@@ -146,6 +146,19 @@ impl Duel {
         if self.field.is_flag(c::DUEL_TRIGGER_ONLY_IN_LOCATION) {
             return self.has_relation(handler, ch);
         }
+        // Fork (md A78): an effect about the Summon of its own monster activates in the Monster Zone.
+        if kind & c::EFFECT_TYPE_SINGLE != 0
+            && matches!(
+                code,
+                c::EVENT_SUMMON_SUCCESS
+                    | c::EVENT_SPSUMMON_SUCCESS
+                    | c::EVENT_FLIP_SUMMON_SUCCESS
+            )
+            && self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+            && !self.has_relation(handler, ch)
+        {
+            return false;
+        }
         if kind & c::EFFECT_TYPE_FIELD != 0 && !self.has_relation(handler, ch) {
             return false;
         }

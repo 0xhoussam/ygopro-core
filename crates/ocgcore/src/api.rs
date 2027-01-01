@@ -3789,6 +3789,14 @@ impl Duel {
         self.proc.emplace(unit);
     }
 
+    /// `Duel.MdLook`: `player` looks at `cards`, already confirmed.
+    pub(crate) fn start_look(&mut self, player: u8, cards: Vec<crate::ids::CardId>) {
+        if let Some(player) = crate::types::Player::from_id(player) {
+            self.proc
+                .emplace(crate::processor::Unit::SelectLook { player, cards });
+        }
+    }
+
     /// Upstream: `field::swap_deck_and_grave`.
     pub(crate) fn swap_deck_and_grave(&mut self, player: u8) {
         use crate::types::constants as c;

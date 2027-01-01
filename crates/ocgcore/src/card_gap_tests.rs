@@ -1705,3 +1705,27 @@ fn the_way_to_normal_summon_is_asked_and_the_count_is_not() {
     assert!(!kinds.contains(&OPTION));
     assert_eq!((at, used), (mzone, 0));
 }
+
+/// md A51: `Duel.MdLook` shows the cards and waits for the player.
+#[test]
+fn a_look_at_cards_waits_for_the_player() {
+    use c::{MSG_CONFIRM_CARDS as CONFIRM, MSG_SELECT_LOOK as LOOK, MSG_SELECT_YESNO as YESNO};
+    let kind = c::EFFECT_TYPE_IGNITION;
+    let script = format!(
+        "effect(c0, {kind}, 0, {}, 7, function(e)
+             e:SetOperation(function(e, tp)
+                 Duel.MdLook(tp, Duel.GetDecktopGroup(tp, 3))
+                 Duel.MdLook(tp, Group.CreateGroup())
+                 Duel.SelectYesNo(tp, 1)
+             end)
+         end)",
+        c::LOCATION_MZONE
+    );
+    let (log, _) = original_run(&[(10, Location::MZONE, 0)], &script, "", &[5, 0, 0, 1]);
+    assert_eq!(
+        of_kinds(&log, &[CONFIRM, LOOK, YESNO])[..3],
+        [CONFIRM, LOOK, YESNO]
+    );
+    let frame = |kind: u64| log.iter().find(|f| u64::from(f[0]) == kind).unwrap()[1..].to_vec();
+    assert_eq!(frame(LOOK), frame(CONFIRM));
+}

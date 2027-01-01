@@ -88,6 +88,8 @@ pub enum Shape {
     },
     /// `Bool`.
     YesNo,
+    /// `Finish`: done looking at the cards.
+    Look,
     /// `Index` of one of `n` choices, optionally `Cancel`.
     Choice {
         /// Number of choices.
@@ -388,6 +390,7 @@ fn shape_of(m: &Message) -> Option<(u8, Shape)> {
             },
         ),
         M::SelectYesNo { player, .. } | M::SelectEffectYn { player, .. } => (*player, Shape::YesNo),
+        M::SelectLook { player, .. } => (*player, Shape::Look),
         M::SelectOption { player, options } => (
             *player,
             Shape::Choice {
@@ -669,6 +672,7 @@ fn encode(shape: &Shape, response: &Response) -> Result<Vec<u8>, InvalidResponse
                 Ok(i32le(-1))
             }
         }
+        (Shape::Look, Response::Finish) => Ok(i32le(0)),
         (Shape::YesNo, Response::Bool(b)) => Ok(i32le(i32::from(*b))),
         (Shape::Choice { n, .. }, Response::Index(i)) => {
             in_list(*i, *n, "choice").map(|()| i32le(*i as i32))

@@ -3957,6 +3957,19 @@ fn confirm_cards(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Yield)
 }
 
+/// Fork extension (md A51): `Duel.MdLook(player, cards)`: as `Duel.ConfirmCards`, and `player` has the cards before
+/// them until they are done looking (`MSG_SELECT_LOOK`).
+fn md_look(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    let flow = confirm_cards(cx)?;
+    let player = u8::from_lua(cx, 1)?;
+    let cards = card_or_group(cx, 2)?;
+    if player <= 1 && !cards.is_empty() {
+        duel(cx)?.start_look(player, cards);
+    }
+    Ok(flow)
+}
+
 /// `Duel.BreakEffect()`.
 fn break_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
@@ -4635,6 +4648,7 @@ pub fn register(state: &mut State) {
             ("MdNoteOption", md_note_option),
             ("MdOptions", md_options),
             ("MdLoseLP", md_lose_lp),
+            ("MdLook", md_look),
             ("MdNothing", md_nothing),
             ("MdPickRule", md_pick_rule),
             ("MdPhaseOrder", md_phase_order),

@@ -182,6 +182,11 @@ pub(crate) enum Unit {
         player: Player,
         description: u64,
     },
+    /// Fork (md A51): `Duel.MdLook`, `player` looks at `cards`.
+    SelectLook {
+        player: Player,
+        cards: Vec<CardId>,
+    },
     /// `Duel.SelectOption` (the options are in `core.selection.select_options`).
     SelectOption {
         player: Player,
@@ -699,6 +704,7 @@ impl Unit {
             | Self::SelectChain { player, .. }
             | Self::SelectEffectYesNo { player, .. }
             | Self::SelectYesNo { player, .. }
+            | Self::SelectLook { player, .. }
             | Self::SelectOption { player }
             | Self::SelectFirst { player, .. }
             | Self::SortCard { player, .. }
@@ -727,6 +733,7 @@ impl Unit {
                 | Self::SelectChain { .. }
                 | Self::SelectEffectYesNo { .. }
                 | Self::SelectYesNo { .. }
+                | Self::SelectLook { .. }
                 | Self::SelectOption { .. }
                 | Self::SelectFirst { .. }
                 | Self::SortCard { .. }
@@ -2113,6 +2120,9 @@ impl Duel {
                 player,
                 description,
             } => self.select_yes_no(*player, *description, PromptState::at(step)),
+            Unit::SelectLook { player, cards } => {
+                self.select_look(*player, cards, PromptState::at(step))
+            }
             Unit::FlipSummon { player, target } => {
                 self.flip_summon(*player, *target, FlipSummonStep::at(step))
             }

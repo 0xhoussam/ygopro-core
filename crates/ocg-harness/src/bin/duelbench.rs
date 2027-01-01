@@ -211,6 +211,7 @@ fn typed_answer(
                 R::Index(i)
             }
         }
+        S::Look => R::Finish,
         S::YesNo => R::Bool(r.below(2) == 1),
         S::First { open, placed } => {
             let open: Vec<usize> = (0..open.len()).filter(|&i| open[i]).collect();

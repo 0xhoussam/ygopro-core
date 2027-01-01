@@ -1216,6 +1216,32 @@ impl Duel {
         }
     }
 
+    /// Fork (md A51): `player` looks at `cards` ([`c::MSG_SELECT_LOOK`]) until they answer.
+    pub(super) fn select_look(
+        &mut self,
+        player: Player,
+        cards: &[crate::ids::CardId],
+        state: PromptState,
+    ) -> Flow {
+        if state != PromptState::Ask || player == Player::Two && self.field.is_flag(c::DUEL_SIMPLE_AI) {
+            return Flow::Done;
+        }
+        let infos = &self.cards;
+        emit!(self, |w| {
+            w.u8(c::MSG_SELECT_LOOK as u8)
+                .u8(player.id())
+                .u32(cards.len() as u32);
+            for id in cards {
+                let k = &infos[id.0 as usize];
+                w.u32(k.data.code)
+                    .u8(k.controller.map_or(2, Player::id))
+                    .u8(k.location)
+                    .u32(k.sequence);
+            }
+        });
+        Flow::Next
+    }
+
     pub(super) fn select_yes_no(
         &mut self,
         player: Player,

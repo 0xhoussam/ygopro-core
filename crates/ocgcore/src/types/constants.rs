@@ -410,6 +410,10 @@ pub const MSG_TRIGGER_CHOICES: u64 = 219;
 /// [`ASK_BACK`] answers not to summon (one way alone is then asked for too), `u32` the monster's code, `u8` count, then per option the `u32`
 /// code of the card whose procedure it is, 0 for the ordinary way. Upstream: none.
 pub const MSG_SUMMON_WAYS: u64 = 220;
+/// Fork extension (md A51): `Duel.MdLook(player, cards)` shows `player` the cards, as `Duel.ConfirmCards`, and waits
+/// until they are done looking. Sent after the `MSG_CONFIRM_CARDS`; laid out like it, and answered with any `i32`.
+/// Upstream: none.
+pub const MSG_SELECT_LOOK: u64 = 221;
 /// An answer to [`MSG_SELECT_FIRST`].
 pub const ASK_BACK: i32 = -1;
 /// An answer to [`MSG_SELECT_FIRST`].

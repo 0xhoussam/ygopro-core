@@ -1493,6 +1493,7 @@ impl Host for Spell {
 
 /// An answer of [`original_run`]: the first card of a `MSG_SELECT_CARD`.
 const FIRST_CARD: i32 = i32::MAX;
+const SECOND_CARD: i32 = i32::MAX - 1;
 
 /// A duel by the original's rules with `cards` of player 1 (code, location, sequence; `c0`, `c1`, ... in the script) that
 /// goes on until the answers are used up: what was asked and told, and the duel. `ZONE` picks the first free zone.
@@ -1573,6 +1574,7 @@ fn original_run(
             }
             crate::Status::Awaiting => match answers.next() {
                 Some(&FIRST_CARD) => d.respond(&[0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]),
+                Some(&SECOND_CARD) => d.respond(&[0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]),
                 Some(a) => d.respond(&a.to_le_bytes()),
                 None => break,
             },
@@ -2795,6 +2797,61 @@ fn no_tributes_goes_back_to_the_choice_of_the_monster() {
             c::MSG_SUMMONED
         ]
     );
+}
+
+/// `Duel.MdSummonOrSet`: the monster is picked, then its position, and "no" to the Tributes of the Set goes back to the
+/// pick (md A76).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn an_effect_lets_a_monster_be_summoned_or_set() {
+    let script = format!(
+        "local a = Effect.CreateEffect(c0); a:SetType({}); a:SetRange({})
+         a:SetOperation(function(e, tp) Duel.MdSummonOrSet(tp, Group.FromCards(c1, c2), true, nil) end)
+         c0:RegisterEffect(a)
+         for card, code in pairs({{[c1] = {}, [c2] = {}}}) do
+             local e = Effect.CreateEffect(card); e:SetType({}); e:SetCode(code); e:SetValue(5)
+             card:RegisterEffect(e)
+         end",
+        c::EFFECT_TYPE_IGNITION,
+        c::LOCATION_MZONE,
+        c::EFFECT_CHANGE_LEVEL,
+        c::EFFECT_CANNOT_MSET,
+        c::EFFECT_TYPE_SINGLE,
+    );
+    let cards = [
+        (10, Location::MZONE, 1),
+        (11, Location::HAND, 0),
+        (12, Location::HAND, 1),
+    ];
+    let (down, up) = (c::POS_FACEDOWN_DEFENSE as i32, c::POS_FACEUP_ATTACK as i32);
+    for (answers, last) in [
+        (vec![5, FIRST_CARD, down, FIRST_CARD], c::MSG_SET),
+        (vec![5, FIRST_CARD, up, FIRST_CARD], c::MSG_SUMMONED),
+        (vec![5, FIRST_CARD, down, -1, SECOND_CARD], c::MSG_SUMMONED),
+    ] {
+        let (log, _) = original_run(&cards, &script, "", &answers);
+        let kinds = [
+            c::MSG_SELECT_POSITION,
+            c::MSG_SELECT_CARD,
+            c::MSG_RETRY,
+            c::MSG_SET,
+            c::MSG_SUMMONED,
+        ];
+        let mut want = vec![c::MSG_SELECT_CARD, c::MSG_SELECT_POSITION];
+        want.extend((answers.len() == 5).then_some(c::MSG_SELECT_CARD));
+        want.push(last);
+        assert_eq!(of_kinds(&log, &kinds), want);
+        let hints = (log.iter())
+            .filter(|m| m.starts_with(&[c::MSG_HINT as u8, c::HINT_SELECTMSG as u8]))
+            .map(|m| u64::from_le_bytes(m[3..11].try_into().unwrap()))
+            .filter(|h| h >> 61 == 1)
+            .collect::<Vec<_>>();
+        let second = c::SUMMON_OR_SET | 1 << 32 | 2 << 16 | 1;
+        assert_eq!(hints[..2], [c::SUMMON_OR_SET, second]);
+    }
 }
 
 /// "You can only control 1 ...": with one face-up, another can only be Special Summoned face-down, and a Summon that

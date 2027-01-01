@@ -414,6 +414,10 @@ pub const MSG_SUMMON_WAYS: u64 = 220;
 /// until they are done looking. Sent after the `MSG_CONFIRM_CARDS`; laid out like it, and answered with any `i32`.
 /// Upstream: none.
 pub const MSG_SELECT_LOOK: u64 = 221;
+/// Fork extension (md A76): a `HINT_SELECTMSG` with this bit says that the next card picked can be Normal Summoned or Set.
+/// Further ones name a card of the player that can only be Summoned (bit 32) or only be Set (bit 33): bits 16-23 its
+/// location, bits 0-15 its sequence. Upstream: none.
+pub const SUMMON_OR_SET: u64 = 1 << 61;
 /// Fork extension (md A52, duels with [`DUEL_MD_CHAIN_EFFECT`]): the prompts that follow pick the Tributes of a Tribute
 /// Summon or Set. `u8` player, `u8` how many Tributes it takes, `u8` 1 if the first pick can be canceled. They are
 /// `MSG_SELECT_TRIBUTE`, or `MSG_SELECT_UNSELECT_CARD` when the board restricts the pick. Upstream: none.

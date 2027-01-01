@@ -2819,6 +2819,27 @@ fn summon_native(cx: &mut Cx<'_>, set: bool) -> Result<Flow, ScriptError> {
     Ok(Flow::Yield)
 }
 
+/// Fork extension (md A76): `Duel.MdSummonOrSet(player, cards, ignore_count, effect[, min_tribute[, zone]])`: `player`
+/// picks one of `cards` and Normal Summons or Sets it, as `Duel.Summon` and `Duel.MSet` do. At the question of its
+/// Tributes they can go back to the pick.
+fn md_summon_or_set(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_action_permission()?;
+    cx.check_count(4)?;
+    if duel(cx)?.in_effect_damage_step() {
+        return Ok(Flow::Return);
+    }
+    let Some(p) = crate::types::Player::from_id(u8::from_lua(cx, 1)?) else {
+        return Ok(Flow::Return);
+    };
+    let cards = card_or_group(cx, 2)?;
+    let ignore = bool::from_lua(cx, 3)?;
+    let peffect = <Option<crate::ids::EffectId>>::from_lua(cx, 4)?;
+    let min_tribute: u8 = cx.int_or(5, 0);
+    let zone: u32 = cx.int_or(6, 0x1f);
+    duel(cx)?.queue_summon_or_set(p, &cards, ignore, peffect, u32::from(min_tribute), zone);
+    Ok(Flow::Yield)
+}
+
 /// `Duel.SpecialSummonRule(player, card[, sumtype])`: a special summon by the card's own procedure.
 fn special_summon_rule(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
@@ -4695,6 +4716,7 @@ pub fn register(state: &mut State) {
             ("MdOptions", md_options),
             ("MdLoseLP", md_lose_lp),
             ("MdLook", md_look),
+            ("MdSummonOrSet", md_summon_or_set),
             ("MdNothing", md_nothing),
             ("MdPickRule", md_pick_rule),
             ("MdPhaseOrder", md_phase_order),

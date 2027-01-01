@@ -164,51 +164,139 @@ impl Duel {
     /// (md A65).
     fn summon_declined(&mut self) -> Flow {
         self.core.summoning.summon_depth -= 1;
+        self.set_declined()
+    }
+
+    /// The same for a Set.
+    fn set_declined(&mut self) -> Flow {
         if self.core.summoning.again.is_some() {
             self.proc.emplace(Unit::SummonAgain);
         }
         Flow::Done
     }
 
-    /// `Unit::SummonAgain`: asks for the monster, then Summons it.
-    pub(super) fn summon_again(&mut self, ask: bool) -> Flow {
+    /// If the monster of an offer can be Normal Summoned, and if it can be Set.
+    fn offer_ways(&mut self, offer: &super::SummonOffer, id: CardId) -> (bool, bool) {
+        let (player, ignore, by) = (offer.player, offer.ignore_count, offer.proc_effect);
+        let (min, zone) = (offer.min_tribute, offer.zone);
+        (
+            self.is_can_be_summoned_with(id, player, ignore, by, min, zone),
+            offer.or_set && self.card_is_setable_mzone(id, player, ignore, by, min, zone),
+        )
+    }
+
+    /// `Unit::SummonAgain`: asks for the monster, and with `or_set` for its position, then Summons or Sets it.
+    pub(super) fn summon_again(&mut self, step: u16) -> Flow {
         let Some(offer) = self.core.summoning.again.clone() else {
             return Flow::Done;
         };
-        if ask {
-            self.core.selection.select_cards = (offer.cards.iter())
-                .filter(|&&(id, at)| self.cards[id.0 as usize].fieldid_r == at)
-                .map(|&(id, _)| id)
-                .collect();
-            emit!(self, |w| {
-                w.u8(c::MSG_HINT as u8)
-                    .u8(c::HINT_SELECTMSG as u8)
-                    .u8(offer.player.id())
-                    .u64(HINTMSG_SUMMON);
-            });
-            self.proc.emplace(Unit::SelectCard {
-                player: offer.player,
-                cancelable: false,
-                min: 1,
-                max: 1,
-            });
-            return Flow::Next;
+        if step == 0 {
+            return self.summon_pick(&offer);
+        }
+        let set = if let Some(at) = offer.picked {
+            self.return_cards.list = vec![at];
+            self.returns_i32() == c::POS_FACEDOWN_DEFENSE as i32
+        } else {
+            let Some(&target) = self.return_cards.list.first() else {
+                return Flow::Done;
+            };
+            match self.offer_ways(&offer, target) {
+                (true, true) => {
+                    if let Some(again) = &mut self.core.summoning.again {
+                        again.picked = Some(target);
+                    }
+                    self.proc.emplace(Unit::SelectPosition {
+                        player: offer.player,
+                        code: self.cards[target.0 as usize].data.code,
+                        positions: (c::POS_FACEUP_ATTACK | c::POS_FACEDOWN_DEFENSE) as u32,
+                    });
+                    return Flow::Next;
+                }
+                (_, set) => set,
+            }
+        };
+        if let Some(again) = &mut self.core.summoning.again {
+            again.picked = None;
         }
         let Some(&target) = self.return_cards.list.first() else {
             return Flow::Done;
         };
         self.core.summoning.summon_cancelable = true;
-        self.proc.emplace(Unit::SummonRule {
-            player: offer.player,
-            target,
-            zone: offer.zone,
-            ignore_count: offer.ignore_count,
-            proc_effect: offer.proc_effect,
-            min_tribute: offer.min_tribute,
-            extra: None,
-            max_allowed: 0,
+        let (player, zone, ignore_count) = (offer.player, offer.zone, offer.ignore_count);
+        let (proc_effect, min_tribute) = (offer.proc_effect, offer.min_tribute);
+        self.proc.emplace(if set {
+            Unit::MonsterSet {
+                player,
+                target,
+                zone,
+                ignore_count,
+                proc_effect,
+                min_tribute,
+                extra: None,
+                max_allowed: 0,
+            }
+        } else {
+            Unit::SummonRule {
+                player,
+                target,
+                zone,
+                ignore_count,
+                proc_effect,
+                min_tribute,
+                extra: None,
+                max_allowed: 0,
+            }
         });
         Flow::Done
+    }
+
+    /// Asks for one of the monsters of an offer. With `or_set` [`c::SUMMON_OR_SET`] hints say so, and which ones can only
+    /// be Summoned or only be Set.
+    fn summon_pick(&mut self, offer: &super::SummonOffer) -> Flow {
+        let hint = |this: &mut Self, what: u64| {
+            this.emit_hint(c::HINT_SELECTMSG as u8, offer.player.id(), what);
+        };
+        let mut cards = Vec::new();
+        if offer.or_set {
+            hint(self, c::SUMMON_OR_SET);
+        }
+        for &(id, at) in &offer.cards {
+            if self.cards[id.0 as usize].fieldid_r != at {
+                continue;
+            }
+            if offer.or_set {
+                let only = match self.offer_ways(offer, id) {
+                    (false, false) => continue,
+                    (true, true) => 0,
+                    (true, false) => 1,
+                    (false, true) => 2,
+                };
+                if only != 0 {
+                    let card = &self.cards[id.0 as usize];
+                    let (location, sequence) = (card.location, card.sequence);
+                    hint(
+                        self,
+                        c::SUMMON_OR_SET
+                            | only << 32
+                            | u64::from(location) << 16
+                            | u64::from(sequence),
+                    );
+                }
+            }
+            cards.push(id);
+        }
+        if cards.is_empty() {
+            return Flow::Done;
+        }
+        hint(self, HINTMSG_SUMMON);
+        self.core.selection.select_cards = cards;
+        self.proc.emplace(Unit::SelectCard {
+            player: offer.player,
+            cancelable: false,
+            min: 1,
+            max: 1,
+        });
+        Flow::Next
     }
 
     /// The count options of a Normal Summon / Set once its procedure (`proc_effect`) is known (step 1 of `SummonRule` /
@@ -1569,12 +1657,13 @@ impl Duel {
             MonsterSetStep::Confirm => {
                 if proc_effect.is_none() {
                     if self.return_cards.canceled {
-                        return Flow::Done;
+                        return self.set_declined();
                     }
                     if !self.return_cards.list.is_empty() {
                         self.core.summoning.tributes = self.return_cards.list.clone();
                     }
                 }
+                self.core.summoning.again = None;
                 for e in self.card_filter_effect(target, c::EFFECT_MSET_COST as u32, true) {
                     if self.effects[e.0 as usize].operation != 0 {
                         self.events

@@ -1328,21 +1328,33 @@ impl Duel {
         let Some(p) = crate::types::Player::from_id(player) else {
             return;
         };
-        // Fork (md A65): a monster picked for it can be changed until the Summon is made
+        // Fork (md A65): a monster picked for it can be changed until the Summon is made. One that was not picked is
+        // offered alone (md A76).
         let offer = std::mem::take(&mut self.core.selection.offer);
-        let stays = |&(id, at): &(CardId, u32)| self.cards[id.0 as usize].fieldid_r == at;
-        let again = !set
-            && self.field.is_flag(crate::types::constants::DUEL_MD_CHAIN_EFFECT)
-            && offer.iter().any(|o| o.0 == card && stays(o));
-        self.core.summoning.again = again.then(|| crate::processor::SummonOffer {
-            player: p,
-            cards: offer,
-            ignore_count,
-            proc_effect: peffect,
-            min_tribute,
-            zone,
-        });
-        self.core.summoning.summon_cancelable = again;
+        self.core.summoning.summon_cancelable = false;
+        self.core.summoning.again = None;
+        if !set && self.field.is_flag(crate::types::constants::DUEL_MD_CHAIN_EFFECT) {
+            let stays = |&(id, at): &(CardId, u32)| self.cards[id.0 as usize].fieldid_r == at;
+            let picked = offer.iter().any(|o| o.0 == card && stays(o));
+            self.core.summoning.again = Some(crate::processor::SummonOffer {
+                or_set: false,
+                picked: None,
+                player: p,
+                cards: if picked {
+                    offer
+                } else {
+                    vec![(card, self.cards[card.0 as usize].fieldid_r)]
+                },
+                ignore_count,
+                proc_effect: peffect,
+                min_tribute,
+                zone,
+            });
+            self.core.summoning.summon_cancelable = true;
+            if !picked {
+                return self.queue_summon_again(card);
+            }
+        }
         let unit = if set {
             crate::processor::Unit::MonsterSet {
                 player: p,
@@ -1367,6 +1379,44 @@ impl Duel {
             }
         };
         self.proc.emplace(unit);
+        if !self.core.chains.current_chain.is_empty() {
+            self.core.reserved = self.proc.pop_subunit();
+            self.core.summoning.summoning_card = Some(card);
+        }
+    }
+
+    /// `Duel.MdSummonOrSet`: the player picks one of `cards` and Normal Summons or Sets it.
+    pub(crate) fn queue_summon_or_set(
+        &mut self,
+        player: crate::types::Player,
+        cards: &[CardId],
+        ignore_count: bool,
+        peffect: Option<crate::ids::EffectId>,
+        min_tribute: u32,
+        zone: u32,
+    ) {
+        let Some(&first) = cards.first() else {
+            return;
+        };
+        self.core.selection.offer.clear();
+        self.core.summoning.again = Some(crate::processor::SummonOffer {
+            or_set: true,
+            picked: None,
+            player,
+            cards: (cards.iter())
+                .map(|&id| (id, self.cards[id.0 as usize].fieldid_r))
+                .collect(),
+            ignore_count,
+            proc_effect: peffect,
+            min_tribute,
+            zone,
+        });
+        self.queue_summon_again(first);
+    }
+
+    /// Queues the pick of the monster of `core.summoning.again`, `card` one of its offer.
+    fn queue_summon_again(&mut self, card: CardId) {
+        self.proc.emplace(crate::processor::Unit::SummonAgain);
         if !self.core.chains.current_chain.is_empty() {
             self.core.reserved = self.proc.pop_subunit();
             self.core.summoning.summoning_card = Some(card);

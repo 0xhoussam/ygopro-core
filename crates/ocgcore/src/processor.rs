@@ -338,7 +338,8 @@ pub(crate) enum Unit {
         extra: Option<crate::ids::EffectId>,
         max_allowed: u32,
     },
-    /// Fork (md A65): the monster an effect lets a player Normal Summon is picked once more.
+    /// Fork (md A65, A76): the monster an effect lets a player Normal Summon (or Set) is picked, in
+    /// `Duel.MdSummonOrSet` or once more.
     SummonAgain,
     /// Upstream: `Processors::SpSummonRule` (without the `EFFECT_SPSUMMON_PROC_G` steps).
     SpSummonRule {
@@ -1323,9 +1324,13 @@ pub(crate) struct BattleState {
     pub(crate) attack_target_was_facedown: bool,
 }
 
-/// An effect's Normal Summon (`Duel.Summon`), with the cards its monster was picked from.
+/// An effect's Normal Summon (`Duel.Summon`, `Duel.MdSummonOrSet`), with the cards its monster is picked from.
 #[derive(Debug, Clone)]
 pub(crate) struct SummonOffer {
+    /// The monster can be Set as well (md A76).
+    pub(crate) or_set: bool,
+    /// The monster picked, while its position is asked.
+    pub(crate) picked: Option<CardId>,
     pub(crate) player: Player,
     /// The cards, with the field id each had.
     pub(crate) cards: Vec<(CardId, u32)>,
@@ -2194,7 +2199,7 @@ impl Duel {
                 max_allowed,
                 SummonRuleStep::at(step),
             ),
-            Unit::SummonAgain => self.summon_again(step == 0),
+            Unit::SummonAgain => self.summon_again(step),
             Unit::SpSummonRule {
                 sumplayer,
                 target,
@@ -4379,6 +4384,7 @@ impl Duel {
                 }
                 if ctype == 3 {
                     self.core.summoning.summon_cancelable = true;
+                    self.core.summoning.again = None;
                     let target = self.core.summoning.msetable[(choice >> 16) as usize];
                     let controller = self.cards[target.0 as usize].controller.expect("in hand");
                     self.proc.emplace(Unit::MonsterSet {

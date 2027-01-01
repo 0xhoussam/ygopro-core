@@ -3675,6 +3675,21 @@ fn md_foreign(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// Fork extension (md A68): `Duel.MdWindowTriggers(codes)`, separated by commas: the cards whose optional triggers on the
+/// field are offered in the player's window, with the fast effects. `code:event` names those of one event.
+fn md_window_triggers(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let triggers = cx.display_string(1).unwrap_or_default();
+    let triggers: Vec<(u32, u32)> = (triggers.split(','))
+        .filter_map(|w| {
+            let (code, event) = w.split_once(':').unwrap_or((w, "0"));
+            Some((code.parse().ok()?, event.parse().ok()?))
+        })
+        .collect();
+    duel(cx)?.md_window_triggers(&triggers);
+    Ok(Flow::Return)
+}
+
 /// Fork extension (md A43): `Duel.MdShowRule(code, kind, source, words)`: an effect that card `code` registers for a player
 /// shows a value of `kind` (`Effect.MdShow`). `source`: `L` the effect's label, `M` its second one, `D` one less than the
 /// label, `V` its value, `P` the link's parameter, `E` the label of the effect resolving, `R` the card it answers, `S` the
@@ -4685,6 +4700,7 @@ pub fn register(state: &mut State) {
             ("MdPhaseOrder", md_phase_order),
             ("MdDeclinedByCard", md_declined_by_card),
             ("MdForeign", md_foreign),
+            ("MdWindowTriggers", md_window_triggers),
             ("MdShowRule", md_show_rule),
             ("DiscardHand", discard_hand),
             ("Recover", recover),

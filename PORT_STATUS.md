@@ -88,6 +88,10 @@ is created, via the `emit!` macro, and at the end of `process`; `Card::stat_repo
 | A Normal Summon by an effect (`Duel.Summon`) whose monster was picked can be taken back at its Tributes or procedure: the monster is picked again (md A65, `DUEL_MD_CHAIN_EFFECT`) | `no_tributes_goes_back_to_the_choice_of_the_monster` |
 | An effect whose range is another place than the card's is no closed choice (`MSG_EFFECTS_CLOSED`). The effect of a card activated in a phase window and chosen in its zone keeps the window's player and event, and only the chosen effect is counted. The typed answers `ActivateWhich` / `IndexWhich` carry `ASK_WHICH` (md A66) | `the_effect_of_a_set_trap_is_chosen_in_a_window`, `an_effect_of_another_place_is_not_a_closed_choice` |
 | `Duel.SelectOption` and `Duel.AnnounceNumber` with one answer take it without a question, unless `Duel.MdOptions` names closed options beside it (md A67, `DUEL_MD_CHAIN_EFFECT`) | `a_question_with_one_answer_is_not_asked` |
+| `Duel.MdWindowTriggers(codes)` names cards (`code` or `code:event`) whose own optional triggers on the field are offered with the fast effects in the response window, not asked one by one; without `DUEL_TCG_SEGOC_NONPUBLIC` all optional hand triggers are too (md A68, `DUEL_MD_CHAIN_EFFECT`) | `a_window_trigger_is_offered_with_the_fast_effects` |
+| The player of an effect that switches the control of monsters picks the zones on both sides, their own side first (md A69, `DUEL_MD_CHAIN_EFFECT`) | `one_player_picks_both_zones_of_a_switch_of_control` |
+| An activated Spell/Trap loses `STATUS_LEAVE_CONFIRMED` when its move starts, so that "return it to the hand instead" applies to it; upstream refuses it (md A70, all duels) | `an_activated_spell_is_returned_to_the_hand_instead` |
+| `Card.IsPreviousLocation(LOCATION_PZONE)` looks at the previous Pendulum Zone, as upstream | none |
 
 `EFFECT_UNSTOPPABLE_ATTACK` (code 404, a single effect) is now admitted by the effect-support gate (its consumers in battle were
 already ported). Upstream creates `MSG_MOVE` before the card changes place and fills it in afterwards; the port builds it

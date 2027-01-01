@@ -111,6 +111,33 @@ fn play(
     d
 }
 
+/// A Spell that was activated goes where a redirection says, as any other card (md A70).
+#[test]
+fn an_activated_spell_is_returned_to_the_hand_instead() {
+    let script = format!(
+        "local e = effect({activate}, {free}, function(e)
+             local r = Effect.CreateEffect(c0)
+             r:SetType({single}); r:SetCode({redirect}); r:SetValue({hand})
+             c0:RegisterEffect(r, true)
+         end)
+         c0:RegisterEffect(e)",
+        activate = c::EFFECT_TYPE_ACTIVATE,
+        free = c::EVENT_FREE_CHAIN,
+        single = c::EFFECT_TYPE_SINGLE,
+        redirect = c::EFFECT_TO_GRAVE_REDIRECT,
+        hand = c::LOCATION_HAND,
+    );
+    let d = play(
+        SPELL,
+        Location::HAND,
+        Position::FACEDOWN_DEFENSE,
+        &script,
+        &[5],
+        0,
+    );
+    assert_eq!(d.cards[0].location, Location::HAND.bits() as u8);
+}
+
 fn at_startup(location: Location, script: &str) -> Duel {
     play(1, location, Position::FACEUP_ATTACK, script, &[], 0)
 }
@@ -1494,14 +1521,19 @@ fn original_run(
         match status {
             crate::Status::Continue => {}
             crate::Status::Awaiting if u64::from(last[0]) == c::MSG_SELECT_PLACE => {
-                // the first zone, a Monster Zone if the flag leaves it open
-                let monster = last[3] & 1 == 0;
-                let zone = if monster {
+                // the first zone, one of the player's if the flag leaves it open, a Monster Zone before the others
+                let other = last[3..5] == [0xff; 2];
+                let (player, flag) = (
+                    last[1] ^ u8::from(other),
+                    &last[3 + usize::from(other) * 2..],
+                );
+                let zone = if flag[0] != 0xff {
                     c::LOCATION_MZONE
                 } else {
                     field::SZONE as _
                 };
-                d.respond(&[0, zone as u8, 0]);
+                let free = flag[usize::from(flag[0] == 0xff)].trailing_ones();
+                d.respond(&[player, zone as u8, free as u8]);
             }
             // nothing to respond with
             crate::Status::Awaiting
@@ -2013,6 +2045,87 @@ fn waiting_triggers_are_listed_in_the_order_they_were_raised() {
         let codes =
             [0, 1].map(|i| u32::from_le_bytes(window[16 + i * size..][..4].try_into().unwrap()));
         assert_eq!(codes, listed);
+    }
+}
+
+/// A trigger of `Duel.MdWindowTriggers` has no question of its own: it is offered with the fast effects, in answer to
+/// the other triggers too. One in the hand as well (md A68).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_window_trigger_is_offered_with_the_fast_effects() {
+    let run = |listed: &str| {
+        let script = format!(
+            "local a = Effect.CreateEffect(c0); a:SetType({ignition}); a:SetRange({zone})
+             a:SetOperation(function(e, tp) Duel.RaiseEvent(c0, 0x10000007, e, 0, tp, tp, 0) end)
+             c0:RegisterEffect(a)
+             for i, card in ipairs({{c1, c2}}) do
+                 effect(card, {trigger}, 0x10000007, {zone}, i, function(e) e:SetProperty(0x10000) end)
+             end
+             Duel.MdWindowTriggers('{listed}')",
+            ignition = c::EFFECT_TYPE_IGNITION,
+            trigger = c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_TRIGGER_O,
+            zone = c::LOCATION_MZONE,
+        );
+        let cards = [0, 1, 2].map(|i| (10 + i, Location::MZONE, i));
+        let (log, _) = original_run(&cards, &script, "", &[5, 1, 0]);
+        (log.iter())
+            .filter_map(|f| match u64::from(f[0]) {
+                c::MSG_SELECT_EFFECTYN => Some(("asked", f[2])),
+                c::MSG_SELECT_CHAIN if f[12] > 0 => {
+                    let kind = if f[2] == 0x7f { "triggers" } else { "window" };
+                    Some((kind, f[12]))
+                }
+                c::MSG_CHAINING => Some(("link", f[1])),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(run("")[1], ("triggers", 2));
+    let apart = [
+        ("link", 10),
+        ("asked", 11),
+        ("link", 11),
+        ("window", 1),
+        ("link", 12),
+    ];
+    assert_eq!(run("12"), apart);
+    assert_eq!(run("12:268435463"), apart);
+    assert_eq!(run("12:5")[1], ("triggers", 2));
+}
+
+/// The player of an effect that switches control picks both zones, the one on his side first (md A69).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn one_player_picks_both_zones_of_a_switch_of_control() {
+    for (first, second) in [("c0", "c1"), ("c1", "c0")] {
+        let script = format!(
+            "local a = Effect.CreateEffect(c0); a:SetType({}); a:SetRange({zone}); a:SetCountLimit(1)
+             a:SetOperation(function(e, tp)
+                 if c1:IsControler(tp) then Duel.GetControl(c1, 1 - tp) end
+                 Duel.SwapControl({first}, {second})
+             end)
+             c0:RegisterEffect(a)",
+            c::EFFECT_TYPE_IGNITION,
+            zone = c::LOCATION_MZONE,
+        );
+        let cards = [(10, Location::MZONE, 0), (11, Location::MZONE, 1)];
+        let (log, d) = original_run(&cards, &script, "", &[5]);
+        let asked: Vec<(u8, u32)> = (log.iter())
+            .filter(|f| u64::from(f[0]) == c::MSG_SELECT_PLACE)
+            .map(|f| (f[1], u32::from_le_bytes(f[3..7].try_into().unwrap())))
+            .collect();
+        let n = asked.len();
+        assert!(asked[n - 2..].iter().all(|a| a.0 == 0), "{asked:?}");
+        assert_eq!(asked[n - 2].1 | 0x1f, !0, "{asked:x?}");
+        assert_eq!(asked[n - 1].1 | 0x1f << 16, !0, "{asked:x?}");
+        assert_eq!(d.cards[0].controller, Some(Player::Two));
+        assert_eq!(d.cards[1].controller, Some(Player::One));
     }
 }
 

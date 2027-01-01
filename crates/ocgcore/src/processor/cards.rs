@@ -889,6 +889,9 @@ impl Duel {
                 }
                 self.adjust_disable_check_list();
                 for &id in targets.iter() {
+                    // md A70: the card moves now. An activated Spell or Trap keeps the status up to its
+                    // move upstream, where "return it to the hand instead" is then refused.
+                    self.cards[id.0 as usize].status &= !(c::STATUS_LEAVE_CONFIRMED as u32);
                     let card = &self.cards[id.0 as usize];
                     let mut dest = u64::from(card.sendto.location);
                     let check_cb = dest & c::LOCATION_GRAVE != 0

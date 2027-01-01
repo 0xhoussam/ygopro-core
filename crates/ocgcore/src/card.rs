@@ -274,7 +274,6 @@ pub(crate) struct Previous {
     pub(crate) sequence: u32,
     pub(crate) position: u32,
     /// Upstream: `previous.pzone`, set when the card left the Pendulum Zone.
-    #[allow(dead_code)] // read once Pendulum-zone moves are ported
     pub(crate) pzone: bool,
 }
 

@@ -26,6 +26,8 @@ pub(crate) const CHAIN_HAND_EFFECT: u32 = 0x04;
 pub(crate) const CHAIN_CONTINUOUS_CARD: u32 = 0x08;
 pub(crate) const CHAIN_ACTIVATING: u32 = 0x10;
 pub(crate) const CHAIN_HAND_TRIGGER: u32 = 0x20;
+/// Fork (md A68): a trigger of `Duel.MdWindowTriggers`, offered with the fast effects.
+pub(crate) const CHAIN_WINDOW_TRIGGER: u32 = 0x8000_0000;
 
 /// `EFFECT_FLAG_*` bits used by activation (and `EFFECT_FLAG2_*` for the second word).
 pub(crate) mod eflag {
@@ -242,7 +244,11 @@ impl Duel {
         if kind & (c::EFFECT_TYPE_TRIGGER_O | c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_IGNITION)
             != 0
         {
-            1
+            let fast = self.is_window_trigger(e)
+                && handler.is_some_and(|h| {
+                    u64::from(self.cards[h.0 as usize].data.card_type) & c::TYPE_SPELL == 0
+                });
+            1 + u32::from(fast)
         } else if kind & (c::EFFECT_TYPE_QUICK_O | c::EFFECT_TYPE_QUICK_F) != 0 {
             2
         } else if kind & c::EFFECT_TYPE_ACTIVATE != 0 {

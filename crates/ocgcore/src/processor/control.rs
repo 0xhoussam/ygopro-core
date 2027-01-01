@@ -271,6 +271,59 @@ impl Duel {
         }
     }
 
+    /// Whose zone of a switch of control is asked for first: that of the first card's player `p1`. Fork (md A69): the
+    /// player of the effect picks both, the one on his own side first.
+    fn swap_starts_with(&self, reason_player: u8, p1: Player) -> Player {
+        (Player::from_id(reason_player))
+            .filter(|_| self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT))
+            .unwrap_or(p1)
+    }
+
+    /// Ask for the `first` or the second of the two zones of a switch of control.
+    fn ask_swap_zone(&mut self, reason_player: u8, (card1, card2): (CardId, CardId), first: bool) {
+        let p1 = self.cards[card1.0 as usize]
+            .controller
+            .expect("on the field");
+        let starts = self.swap_starts_with(reason_player, p1);
+        let side = if first { starts } else { starts.opponent() };
+        let (leaves, comes) = if side == p1 {
+            (card1, card2)
+        } else {
+            (card2, card1)
+        };
+        let sequence = self.cards[leaves.0 as usize].sequence;
+        let taken = self
+            .useable_count_other(
+                None,
+                side.id(),
+                MZONE,
+                reason_player,
+                crate::zones::LOCATION_REASON_CONTROL,
+                0xff,
+            )
+            .1;
+        let taken = (taken & !(1u32 << sequence) & 0xff) | (0xff & !0x1f);
+        let (player, flag) = if self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) && side != starts {
+            (starts, !(0xff << 16) | taken << 16)
+        } else {
+            (side, !0xff | taken)
+        };
+        let code = self.cards[comes.0 as usize].data.code;
+        self.md_prompt_card(player, comes);
+        emit!(self, |w| {
+            w.u8(c::MSG_HINT as u8)
+                .u8(c::HINT_SELECTMSG as u8)
+                .u8(player.id())
+                .u64(u64::from(code));
+        });
+        self.proc.emplace(Unit::SelectPlace {
+            player,
+            flag,
+            count: 1,
+            disable_field: false,
+        });
+    }
+
     /// Upstream: `field::process(Processors::SwapControl&)`.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn swap_control_unit(
@@ -348,66 +401,12 @@ impl Duel {
                 if *index >= targets1.len() {
                     return Flow::goto(SwapControlStep::Settle);
                 }
-                let (card1, card2) = (targets1[*index], targets2[*index]);
-                let k1 = &self.cards[card1.0 as usize];
-                let (p1, s1) = (k1.controller.expect("on the field"), k1.sequence);
-                let flag = self
-                    .useable_count_other(
-                        None,
-                        p1.id(),
-                        MZONE,
-                        reason_player,
-                        crate::zones::LOCATION_REASON_CONTROL,
-                        0xff,
-                    )
-                    .1;
-                let flag = (flag & !(1u32 << s1) & 0xff) | !0x1f;
-                let code = self.cards[card2.0 as usize].data.code;
-                self.md_prompt_card(p1, card2);
-                emit!(self, |w| {
-                    w.u8(c::MSG_HINT as u8)
-                        .u8(c::HINT_SELECTMSG as u8)
-                        .u8(p1.id())
-                        .u64(u64::from(code));
-                });
-                self.proc.emplace(Unit::SelectPlace {
-                    player: p1,
-                    flag,
-                    count: 1,
-                    disable_field: false,
-                });
+                self.ask_swap_zone(reason_player, (targets1[*index], targets2[*index]), true);
                 Flow::Next
             }
             SwapControlStep::TakeZone => {
                 *self_selected_sequence = self.returns_byte(2);
-                let (card1, card2) = (targets1[*index], targets2[*index]);
-                let k2 = &self.cards[card2.0 as usize];
-                let (p2, s2) = (k2.controller.expect("on the field"), k2.sequence);
-                let flag = self
-                    .useable_count_other(
-                        None,
-                        p2.id(),
-                        MZONE,
-                        reason_player,
-                        crate::zones::LOCATION_REASON_CONTROL,
-                        0xff,
-                    )
-                    .1;
-                let flag = (flag & !(1u32 << s2) & 0xff) | !0x1f;
-                let code = self.cards[card1.0 as usize].data.code;
-                self.md_prompt_card(p2, card1);
-                emit!(self, |w| {
-                    w.u8(c::MSG_HINT as u8)
-                        .u8(c::HINT_SELECTMSG as u8)
-                        .u8(p2.id())
-                        .u64(u64::from(code));
-                });
-                self.proc.emplace(Unit::SelectPlace {
-                    player: p2,
-                    flag,
-                    count: 1,
-                    disable_field: false,
-                });
+                self.ask_swap_zone(reason_player, (targets1[*index], targets2[*index]), false);
                 Flow::Next
             }
             SwapControlStep::Swap => {
@@ -420,8 +419,11 @@ impl Duel {
                         .controller
                         .expect("on the field"),
                 );
-                let new_s2 = self.returns_byte(2);
-                self.swap_card_mzone(card1, card2, *self_selected_sequence, new_s2);
+                let (mut new_s1, mut new_s2) = (*self_selected_sequence, self.returns_byte(2));
+                if self.swap_starts_with(reason_player, p1) != p1 {
+                    std::mem::swap(&mut new_s1, &mut new_s2);
+                }
+                self.swap_card_mzone(card1, card2, new_s1, new_s2);
                 self.card_reset(card1, c::RESET_CONTROL as u32, c::RESET_EVENT as u32);
                 self.card_reset(card2, c::RESET_CONTROL as u32, c::RESET_EVENT as u32);
                 self.set_control(card1, p2.id(), reset_phase, reset_count);

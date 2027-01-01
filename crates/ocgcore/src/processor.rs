@@ -1545,6 +1545,8 @@ pub(crate) struct Core {
     pub(crate) declined_by_card: phase_order::DeclinedByCard,
     /// Fork (md A64): `Duel.MdForeign`.
     pub(crate) foreign: phase_order::Foreign,
+    /// Fork (md A68): `Duel.MdWindowTriggers`, by card and event (0: every one).
+    pub(crate) window_triggers: std::collections::HashSet<(u32, u32)>,
     /// Fork extension (md A42): picks that find no card.
     pub(crate) picks: nothing::Picks,
     /// Fork extension (md A43): what effects on a player show.

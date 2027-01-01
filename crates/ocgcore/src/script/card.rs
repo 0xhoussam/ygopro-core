@@ -1162,6 +1162,7 @@ test_with!(is_previous_location, u16, |k, v| {
         || (loc & c::LOCATION_MMZONE != 0 && l == c::LOCATION_MZONE && seq < 5)
         || (loc & c::LOCATION_STZONE != 0 && l == c::LOCATION_SZONE && seq < 5)
         || (loc & c::LOCATION_FZONE != 0 && l == c::LOCATION_SZONE && seq == 5)
+        || (loc & c::LOCATION_PZONE != 0 && l == c::LOCATION_SZONE && k.previous.pzone)
 });
 
 /// Upstream: `duel::delete_effect` over `duel::uncopy` after a copy: the effects a copy refused to register are

@@ -11,7 +11,9 @@
 use super::first_choice::FirstAnswer;
 use super::{timing, Flow, Frame, PointStep, PromptState, QuickStep, Unit};
 use crate::api::Duel;
-use crate::chain::{eflag, Chain, TEvent, CHAIN_HAND_TRIGGER, PLAYER_NONE};
+use crate::chain::{
+    eflag, Chain, TEvent, CHAIN_HAND_TRIGGER, CHAIN_WINDOW_TRIGGER, PLAYER_NONE,
+};
 use crate::ids::{CardId, EffectId};
 use crate::types::constants as c;
 use crate::types::Player;
@@ -181,9 +183,48 @@ impl Duel {
         self.core.chains.select_chains.push(ch);
     }
 
+    /// Fork (md A68): `Duel.MdWindowTriggers(codes)`.
+    pub(crate) fn md_window_triggers(&mut self, triggers: &[(u32, u32)]) {
+        self.core.window_triggers.extend(triggers);
+    }
+
+    /// Fork (md A68): whether `e` is an optional trigger on the field that the original offers with the fast effects of
+    /// a window, not with a question of its own (`Duel.MdWindowTriggers`).
+    pub(crate) fn is_window_trigger(&self, e: EffectId) -> bool {
+        let d = &self.effects[e.0 as usize];
+        if self.core.window_triggers.is_empty()
+            || u64::from(d.kind) & c::EFFECT_TYPE_TRIGGER_O == 0
+            || u64::from(d.range) & c::LOCATION_ONFIELD == 0
+        {
+            return false;
+        }
+        let listed = |code| {
+            [0, d.code]
+                .iter()
+                .any(|&event| self.core.window_triggers.contains(&(code, event)))
+        };
+        // an effect another card gives is not the card's own
+        d.handler.filter(|_| d.handler == d.owner).is_some_and(|h| {
+            let data = &self.cards[h.0 as usize].data;
+            listed(data.code) || listed(data.alias)
+        })
+    }
+
+    /// Fork (md A68): a trigger in the hand is a fast effect of the window, for a card the opponent knows too. By the
+    /// TCG's rules (`DUEL_TCG_SEGOC_NONPUBLIC`) it takes its place among the triggers.
+    fn hand_in_window(&self) -> bool {
+        self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+            && !self.field.is_flag(c::DUEL_TCG_SEGOC_NONPUBLIC)
+    }
+
     /// Upstream: `field::check_nonpublic_trigger`.
     fn check_nonpublic_trigger(&mut self, ch: &mut Chain) -> bool {
         let e = ch.triggering_effect;
+        if self.is_window_trigger(e) {
+            ch.flag |= CHAIN_WINDOW_TRIGGER;
+            self.core.triggers.new_ochain_h.push(ch.clone());
+            return false;
+        }
         let handler = self.handler_of(e);
         let (kind, flags, range) = {
             let d = &self.effects[e.0 as usize];
@@ -201,7 +242,7 @@ impl Duel {
             if !self.field.is_flag(c::DUEL_TCG_SEGOC_NONPUBLIC) {
                 let k = &self.cards[handler.0 as usize];
                 let hidden_hand = u64::from(ch.triggering_location) == c::LOCATION_HAND
-                    && k.position & c::POS_FACEDOWN as u32 != 0;
+                    && (k.position & c::POS_FACEDOWN as u32 != 0 || self.hand_in_window());
                 let out_of_range = range != 0
                     && !self.effect_in_range_of_chain(e, u64::from(ch.triggering_location));
                 if hidden_hand
@@ -442,7 +483,8 @@ impl Duel {
                     return Flow::goto(PointStep::OptionalAnswer);
                 }
                 if self.field.is_flag(c::DUEL_TCG_SEGOC_NONPUBLIC) {
-                    self.core.triggers.new_ochain_h.clear();
+                    (self.core.triggers.new_ochain_h)
+                        .retain(|ch| ch.flag & CHAIN_WINDOW_TRIGGER != 0);
                 }
                 self.segoc_first_trigger();
                 let player = self.core.current_player.expect("a current player");
@@ -860,7 +902,8 @@ impl Duel {
                     }
                     let k = &self.cards[handler.0 as usize];
                     let facedown_hand = u64::from(ch.triggering_location) == c::LOCATION_HAND
-                        && k.position & c::POS_FACEDOWN as u32 != 0;
+                        && (k.position & c::POS_FACEDOWN as u32 != 0 || self.hand_in_window());
+                    let in_window = ch.flag & CHAIN_WINDOW_TRIGGER != 0;
                     let chaining = k.status & c::STATUS_CHAINING as u32 != 0;
                     // one hand effect that several events of the window trigger is offered once
                     let listed = self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
@@ -869,7 +912,9 @@ impl Duel {
                     if ch.triggering_player == priority.id()
                         && !chaining
                         && !listed
-                        && (facedown_hand || u64::from(ch.triggering_location) == c::LOCATION_DECK)
+                        && (facedown_hand
+                            || in_window
+                            || u64::from(ch.triggering_location) == c::LOCATION_DECK)
                         && self.has_relation(handler, &ch)
                         && self.effect_is_chainable(e, priority.id())
                         && self.effect_is_activateable(

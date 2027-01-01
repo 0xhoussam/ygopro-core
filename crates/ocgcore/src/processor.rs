@@ -4910,7 +4910,8 @@ impl Duel {
                 if apart || !self.core.adjust.hand_adjusted {
                     let mut optional = self.field.effects.trigger_o.range(phase_event);
                     if apart {
-                        optional.retain(|&e| self.in_phase_window(phase, e));
+                        let late = self.core.adjust.hand_adjusted;
+                        optional.retain(|&e| !late && self.in_phase_window(phase, e));
                     }
                     for e in optional {
                         self.effect_set_activate_location(e);

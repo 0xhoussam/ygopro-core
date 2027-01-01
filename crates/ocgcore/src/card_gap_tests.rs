@@ -1799,6 +1799,39 @@ fn waiting_effects_come_one_by_one_after_the_window() {
     assert_eq!(order[..4], [WAITING, WINDOW, ASK, CHAINING]);
 }
 
+/// An optional effect of the End Phase that the discard down to 6 cards makes usable is not offered any more.
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn the_discard_to_the_hand_limit_opens_no_effect_of_the_end_phase() {
+    let mut cards = vec![(10, Location::MZONE, 0)];
+    // with the 5 cards of the start: 7
+    cards.extend((0..2).map(|s| (20 + s, Location::HAND, s)));
+    for (most, want) in [(7, 1), (6, 0)] {
+        let script = format!(
+            "effect(c0,{},{},{},1,function(e)
+                 e:SetCondition(function() return Duel.GetFieldGroupCount(0,{},0)<={most} end)
+             end)
+             Duel.MdPhaseOrder({},'10')",
+            c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_TRIGGER_O,
+            c::EVENT_PHASE | c::PHASE_END,
+            c::LOCATION_MZONE,
+            c::LOCATION_HAND,
+            c::PHASE_END,
+        );
+        let answers: &[i32] = if most == 7 {
+            &[7, 0, FIRST_CARD]
+        } else {
+            &[7, FIRST_CARD]
+        };
+        let (log, _) = original_run(&cards, &script, "", answers);
+        let asked = [c::MSG_SELECT_EFFECTYN, c::MSG_SELECT_CARD];
+        assert_eq!(of_kinds(&log, &asked).len(), want + 1);
+    }
+}
+
 /// A no to a waiting effect of some cards in the GY counts for every copy there, not for the one on the field (md A60).
 #[test]
 #[cfg_attr(

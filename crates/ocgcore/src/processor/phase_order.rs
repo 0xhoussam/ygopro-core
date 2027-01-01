@@ -128,7 +128,10 @@ impl Duel {
         ];
         for (effects, optional) in triggers {
             for effect in effects {
-                if optional && self.in_phase_window(phase, effect) {
+                // None is offered after the discard down to the hand limit, as upstream.
+                if optional
+                    && (self.core.adjust.hand_adjusted || self.in_phase_window(phase, effect))
+                {
                     continue;
                 }
                 self.effect_set_activate_location(effect);

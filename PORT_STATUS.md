@@ -95,6 +95,7 @@ is created, via the `emit!` macro, and at the end of `process`; `Card::stat_repo
 | A hint effect (code 0) with `EFFECT_FLAG_SINGLE_RANGE` is admitted; it stopped the duel (all duels) | `a_hint_effect_may_carry_the_single_range_flag` |
 | The monsters of a Pendulum Summon get their zones in the order they were picked, if the player picked them all (md A72, `DUEL_MD_CHAIN_EFFECT`) | `a_pendulum_summon_places_the_monsters_in_the_order_of_the_picks` |
 | A trigger of another card about a monster that an attack flips waits until after damage calculation, as the monster's own do; upstream delays only those (md A73, `DUEL_MD_CHAIN_EFFECT`) | `a_trigger_about_a_flipped_attack_target_waits_for_the_damage` |
+| No optional effect of the End Phase is offered after the discard down to the hand limit, as upstream; md A46 had opened them again (md A74, `DUEL_MD_CHAIN_EFFECT`) | `the_discard_to_the_hand_limit_opens_no_effect_of_the_end_phase` |
 | `effect::is_activateable` refuses a second copy of a card that only one can be controlled of (`check_unique_onfield`), as upstream; the check was missing | `a_second_copy_of_a_unique_card_cannot_be_activated` |
 | `Card.IsPreviousLocation(LOCATION_PZONE)` looks at the previous Pendulum Zone, as upstream | none |
 

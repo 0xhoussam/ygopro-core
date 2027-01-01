@@ -4,6 +4,7 @@
 //! `field::move_card`, effect-free.
 
 use super::{
+    ArrangeSetStep,
     emit, timing, EquipStep, Flow, FusionState, MoveToFieldStep, PromptState, RemoveOverlayStep,
     RpsState, SelectReleaseStep, SortChainState, SpellSetGroupStep, SpellSetStep, Stage, TossStep,
     Unit, XyzOverlayStep,
@@ -300,7 +301,7 @@ impl Duel {
             positions,
             enable: true,
             zone,
-            confirm: true,
+            confirm: false, // a zone the script names is not asked for (md A82)
             ret: 1,
             location_reason: 0x9,
             pzone: false,
@@ -2260,6 +2261,44 @@ impl Duel {
     /// Upstream: `field::process(Processors::SpellSetGroup&)` for Spell and Trap cards with no
     /// Set-restricting or Set-cost effect in play (those assert).
     #[allow(clippy::too_many_arguments)]
+    pub(super) fn arrange_set(
+        &mut self,
+        player: Player,
+        cards: &mut Vec<CardId>,
+        order: &mut Vec<CardId>,
+        state: ArrangeSetStep,
+    ) -> Flow {
+        match state {
+            ArrangeSetStep::Ask => {
+                // the last one is asked for too, as the original does
+                if cards.is_empty() {
+                    self.place_set_cards(order);
+                    return Flow::Done;
+                }
+                self.core.selection.select_cards = cards.clone();
+                emit!(self, |w| {
+                    w.u8(c::MSG_HINT as u8)
+                        .u8(c::HINT_SELECTMSG as u8)
+                        .u8(player.id())
+                        .u64(c::HINT_MD_ARRANGE);
+                });
+                self.proc.emplace(Unit::SelectCard {
+                    player,
+                    cancelable: false,
+                    min: 1,
+                    max: 1,
+                });
+                Flow::Next
+            }
+            ArrangeSetStep::Record => {
+                let picked = self.return_cards.list.clone();
+                cards.retain(|id| !picked.contains(id));
+                order.extend(picked);
+                Flow::Restart
+            }
+        }
+    }
+
     pub(super) fn spell_set_group(
         &mut self,
         setplayer: Player,
@@ -2456,6 +2495,16 @@ impl Duel {
                     ct -= 1;
                 }
                 if ct <= 1 {
+                    return Flow::Next;
+                }
+                if self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
+                    let mut cards = done.clone();
+                    cards.retain(|id| self.cards[id.0 as usize].sequence < 5);
+                    self.proc.emplace(Unit::ArrangeSet {
+                        player: setplayer,
+                        cards,
+                        order: Vec::new(),
+                    });
                     return Flow::Next;
                 }
                 let ids = done.clone();

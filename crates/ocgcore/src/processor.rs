@@ -585,6 +585,12 @@ pub(crate) enum Unit {
         toplayer: Player,
         target: CardId,
     },
+    /// Fork (md A83): `player` arranges the cards they placed face-down together in the zones these lie in.
+    ArrangeSet {
+        player: Player,
+        cards: Vec<CardId>,
+        order: Vec<CardId>,
+    },
     /// `Duel.SSet` (upstream `Processors::SpellSetGroup`); `pre_set`, `done`, `used_zones` and `seqs` are
     /// upstream's `core.set_group_*`.
     SpellSetGroup {
@@ -936,6 +942,11 @@ steps! {
 steps! {
     /// `SpellSet`: check, move to the field, finish.
     SpellSetStep { Check, Move, Finish }
+}
+
+steps! {
+    /// `ArrangeSet`: one card after the other, from the left.
+    ArrangeSetStep { Ask, Record }
 }
 
 steps! {
@@ -2549,6 +2560,11 @@ impl Duel {
                 decktop,
                 SendToStep::at(step),
             ),
+            Unit::ArrangeSet {
+                player,
+                cards,
+                order,
+            } => self.arrange_set(*player, cards, order, ArrangeSetStep::at(step)),
             Unit::SpellSetGroup {
                 setplayer,
                 toplayer,
@@ -2801,9 +2817,7 @@ impl Duel {
                         .u8(turn_player.id())
                         .u64(27);
                 });
-                if !self.core.triggers.new_fchain.is_empty()
-                    || !self.core.triggers.new_ochain.is_empty()
-                {
+                if self.triggers_wait() {
                     self.proc.emplace(Unit::PointEvent {
                         skip_trigger: false,
                         skip_freechain: true,
@@ -2880,10 +2894,7 @@ impl Duel {
                 let last_is_standby = self.events.instant_event.last().is_some_and(|e| {
                     u64::from(e.event_code) == c::EVENT_PHASE_START + c::PHASE_STANDBY
                 });
-                if !self.core.triggers.new_fchain.is_empty()
-                    || !self.core.triggers.new_ochain.is_empty()
-                    || !last_is_standby
-                {
+                if self.triggers_wait() || !last_is_standby {
                     self.proc.emplace(Unit::PointEvent {
                         skip_trigger: false,
                         skip_freechain: false,
@@ -2966,9 +2977,7 @@ impl Duel {
                 Flow::Next
             }
             TurnStep::Main1Chain => {
-                if !self.core.triggers.new_fchain.is_empty()
-                    || !self.core.triggers.new_ochain.is_empty()
-                {
+                if self.triggers_wait() {
                     self.proc.emplace(Unit::PointEvent {
                         skip_trigger: false,
                         skip_freechain: false,
@@ -3048,9 +3057,7 @@ impl Duel {
                 Flow::Next
             }
             TurnStep::BattleChain => {
-                if !self.core.triggers.new_fchain.is_empty()
-                    || !self.core.triggers.new_ochain.is_empty()
-                {
+                if self.triggers_wait() {
                     self.proc.emplace(Unit::PointEvent {
                         skip_trigger: false,
                         skip_freechain: false,
@@ -3100,9 +3107,7 @@ impl Duel {
                 Flow::Next
             }
             TurnStep::EndChain => {
-                if !self.core.triggers.new_fchain.is_empty()
-                    || !self.core.triggers.new_ochain.is_empty()
-                {
+                if self.triggers_wait() {
                     self.proc.emplace(Unit::PointEvent {
                         skip_trigger: false,
                         skip_freechain: false,
@@ -4814,6 +4819,13 @@ impl Duel {
         out
     }
 
+    /// Triggers wait for a chain, one in a hand too (md A81; upstream does not look at the hand, so an effect there
+    /// "before you draw" was never offered).
+    fn triggers_wait(&self) -> bool {
+        let t = &self.core.triggers;
+        !t.new_fchain.is_empty() || !t.new_ochain.is_empty() || !t.new_ochain_h.is_empty()
+    }
+
     /// Upstream: `field::process(Processors::PhaseEvent&)`, effect-free: both players pass.
     fn phase_event(
         &mut self,
@@ -4859,6 +4871,9 @@ impl Duel {
                 self.core.chains.select_chains.clear();
                 let phase_event = self.core.triggers.nil_event.event_code;
                 let nil_event = self.core.triggers.nil_event.clone();
+                if apart {
+                    ask.begin();
+                }
                 if apart && ask.is_waiting() {
                     return self.next_waiting(phase, is_opponent, ask);
                 }

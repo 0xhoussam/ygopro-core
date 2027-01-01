@@ -231,6 +231,12 @@ impl Duel {
             && !self.field.is_flag(c::DUEL_TCG_SEGOC_NONPUBLIC)
     }
 
+    /// Fork (md A81): an effect in the hand "before you draw" is asked about on its own, as one outside it.
+    fn before_draw(&self, ch: &Chain) -> bool {
+        self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+            && u64::from(ch.evt.event_code) == c::EVENT_PREDRAW
+    }
+
     /// Upstream: `field::check_nonpublic_trigger`.
     fn check_nonpublic_trigger(&mut self, ch: &mut Chain) -> bool {
         let e = ch.triggering_effect;
@@ -256,6 +262,7 @@ impl Duel {
             if !self.field.is_flag(c::DUEL_TCG_SEGOC_NONPUBLIC) {
                 let k = &self.cards[handler.0 as usize];
                 let hidden_hand = u64::from(ch.triggering_location) == c::LOCATION_HAND
+                    && !self.before_draw(ch)
                     && (k.position & c::POS_FACEDOWN as u32 != 0 || self.hand_in_window());
                 let out_of_range = range != 0
                     && !self.effect_in_range_of_chain(e, u64::from(ch.triggering_location));
@@ -916,6 +923,7 @@ impl Duel {
                     }
                     let k = &self.cards[handler.0 as usize];
                     let facedown_hand = u64::from(ch.triggering_location) == c::LOCATION_HAND
+                        && !self.before_draw(&ch)
                         && (k.position & c::POS_FACEDOWN as u32 != 0 || self.hand_in_window());
                     let in_window = ch.flag & CHAIN_WINDOW_TRIGGER != 0;
                     let chaining = k.status & c::STATUS_CHAINING as u32 != 0;

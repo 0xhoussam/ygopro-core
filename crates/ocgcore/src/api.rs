@@ -3993,15 +3993,75 @@ impl Duel {
                 return;
             }
         }
+        if self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
+            // their player arranges them (md A83)
+            self.proc.emplace(crate::processor::Unit::ArrangeSet {
+                player: tp,
+                cards,
+                order: Vec::new(),
+            });
+            return;
+        }
         let mut ms = cards.clone();
-        let seq: Vec<u32> = cards
-            .iter()
-            .map(|id| self.cards[id.0 as usize].sequence)
-            .collect();
         for i in (1..ms.len()).rev() {
             let s = self.rng.next_in_range(0, i32::try_from(i).expect("small"));
             ms.swap(i, usize::try_from(s).expect("in range"));
         }
+        let seq = (cards.iter())
+            .map(|id| self.cards[id.0 as usize].sequence)
+            .collect();
+        self.move_set_cards(&cards, &ms, seq);
+    }
+
+    /// Fork (md A83): face-down cards of one player, into the zones they lie in, in this order from the left.
+    pub(crate) fn place_set_cards(&mut self, order: &[CardId]) {
+        let mut seq: Vec<u32> = (order.iter())
+            .map(|id| self.cards[id.0 as usize].sequence)
+            .collect();
+        seq.sort_unstable();
+        self.move_set_cards(order, order, seq);
+    }
+
+    /// Fork (md A83): `cards`, just Special Summoned face-down together by the effect that resolves now and shown to
+    /// the opponent: their player then arranges them, so that only they know which lies where.
+    pub(crate) fn arrange_shown(&mut self, shown_to: u8, cards: &[CardId]) {
+        use crate::types::constants as c;
+        let by = self.core.reason_effect;
+        let Some(player) = crate::types::Player::from_id(1 - (shown_to & 1)) else {
+            return;
+        };
+        let placed = |id: &CardId| {
+            let k = &self.cards[id.0 as usize];
+            u64::from(k.location) == c::LOCATION_MZONE
+                && u64::from(k.position) & c::POS_FACEUP == 0
+                && k.sequence < 5
+                && k.controller == Some(player)
+                && k.reason_effect == by
+                && u64::from(k.reason) & c::REASON_SPSUMMON != 0
+        };
+        if self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+            && self.core.chains.chain_solving
+            && by.is_some()
+            && cards.len() > 1
+            && cards.iter().all(placed)
+        {
+            self.proc.emplace(crate::processor::Unit::ArrangeSet {
+                player,
+                cards: cards.to_vec(),
+                order: Vec::new(),
+            });
+        }
+    }
+
+    /// `ms[i]` goes to the zone `seq[i]`; `cards`: the same cards as the message lists them.
+    fn move_set_cards(&mut self, cards: &[CardId], ms: &[CardId], seq: Vec<u32>) {
+        use crate::types::constants as c;
+        let Some(first) = cards.first().map(|id| &self.cards[id.0 as usize]) else {
+            return;
+        };
+        let (loc, Some(tp)) = (first.location, first.controller) else {
+            return;
+        };
         let mzone = u64::from(loc) == c::LOCATION_MZONE;
         let before: Vec<Card> = cards
             .iter()
@@ -4021,7 +4081,7 @@ impl Duel {
         }
         let (re, rp) = (self.core.reason_effect, self.core.reason_player);
         self.raise_event_cards(
-            Some(cards.clone()),
+            Some(cards.to_vec()),
             c::EVENT_MOVE as u32,
             re,
             0,
@@ -4039,7 +4099,7 @@ impl Duel {
             for k in &before {
                 k.write_info_location(w);
             }
-            for id in &cards {
+            for id in cards {
                 let k = &self.cards[id.0 as usize];
                 if k.xyz_materials.is_empty() {
                     w.u8(0).u8(0).u32(0).u32(0);

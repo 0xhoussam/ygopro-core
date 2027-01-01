@@ -1682,7 +1682,7 @@ fn a_question_with_one_answer_is_not_asked() {
         of_kinds(&log, &[c::MSG_SELECT_OPTION, c::MSG_ANNOUNCE_NUMBER]).len()
     };
     assert_eq!(asked("assert(Duel.SelectOption(tp,20)==0)"), 0);
-    assert_eq!(asked("assert(Duel.AnnounceNumber(tp,4)==4)"), 0);
+    assert_eq!(asked("assert(Duel.AnnounceNumber(tp,4)==4)"), 1);
     assert_eq!(asked("Duel.SelectOption(tp,20,30)"), 1);
     assert_eq!(asked("Duel.AnnounceNumber(tp,4,5)"), 1);
     let closed = "Duel.MdOptions(20,30|1<<62) Duel.SelectOption(tp,20)";
@@ -2646,6 +2646,103 @@ fn an_effect_the_original_does_not_list_for_a_phase_is_in_the_window() {
         c::PHASE_END
     );
     assert_eq!(run(&shared, &[END, 0, 0, 0]), (vec![], vec![10, 11, 12]));
+}
+
+/// An effect in the hand "before you draw" is offered, also when no card outside it has one (md A81).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn an_effect_in_the_hand_is_offered_before_the_draw() {
+    let script = format!(
+        "effect(c0,{},{},{},1)",
+        c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_TRIGGER_O,
+        c::EVENT_PREDRAW,
+        c::LOCATION_HAND,
+    );
+    let (log, _) = original_run(&[(10, Location::HAND, 0)], &script, "", &[7]);
+    let next = (log.iter())
+        .rposition(|f| u64::from(f[0]) == c::MSG_NEW_PHASE)
+        .unwrap();
+    let kinds: Vec<u64> = log[next..].iter().map(|f| u64::from(f[0])).collect();
+    assert!(kinds.contains(&c::MSG_SELECT_EFFECTYN), "{kinds:?}");
+}
+
+/// Cards placed face-down together are arranged by their player once the opponent saw them (md A83).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn cards_placed_face_down_together_are_arranged() {
+    let run = |place: &str, picks: &[i32]| {
+        let script = format!(
+            "effect(c0,{},0,{},9,function(e)
+                 e:SetOperation(function(e,tp) local g=Group.FromCards(c1,c2) {place} end)
+             end)",
+            c::EFFECT_TYPE_IGNITION,
+            c::LOCATION_MZONE,
+        );
+        let cards = [
+            (10, Location::MZONE, 0),
+            (11, Location::GRAVE, 0),
+            (12, Location::GRAVE, 1),
+        ];
+        let (log, d) = original_run(&cards, &script, "", &[&[5], picks].concat());
+        let arranged = (log.iter())
+            .filter(|f| {
+                u64::from(f[0]) == c::MSG_HINT && f[3..11] == c::HINT_MD_ARRANGE.to_le_bytes()
+            })
+            .count();
+        let at = [1, 2].map(|i: usize| d.cards[i].sequence);
+        (arranged, at[0] < at[1])
+    };
+    let summon = format!(
+        "Duel.SpecialSummon(g,0,tp,tp,true,true,{})",
+        c::POS_FACEDOWN_DEFENSE
+    );
+    let shown = format!("{summon} Duel.ConfirmCards(1-tp,g)");
+    assert_eq!(run(&summon, &[]).0, 0);
+    let (a, b) = (
+        run(&shown, &[FIRST_CARD; 2]),
+        run(&shown, &[SECOND_CARD, FIRST_CARD]),
+    );
+    assert_eq!((a.0, b.0), (2, 2));
+    assert_ne!(a.1, b.1);
+}
+
+/// An effect "at the start of" a phase is asked about before the first window, and no more once declined (md A80).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn an_effect_at_the_start_of_a_phase_comes_before_the_windows() {
+    let script = format!(
+        "local mz, phase, trigger = {mz}, {phase}, {trigger}
+         effect(c0,trigger,phase,mz,1)
+         effect(c1,trigger,phase,mz,2)
+         Duel.MdForeign('')
+         Duel.MdPhaseOrder({start},'10')",
+        mz = c::LOCATION_MZONE,
+        phase = c::EVENT_PHASE | c::PHASE_END,
+        trigger = c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_TRIGGER_O,
+        start = 0x1_0000 | c::PHASE_END,
+    );
+    let cards = [(10, Location::MZONE, 0), (11, Location::MZONE, 1)];
+    let (log, _) = original_run(&cards, &script, "", &[7, 0, -1]);
+    let asked: Vec<(u64, u8)> = (log.iter())
+        .filter_map(|f| match u64::from(f[0]) {
+            c::MSG_SELECT_CHAIN if f[12] > 0 => Some((c::MSG_SELECT_CHAIN, f[12])),
+            c::MSG_SELECT_EFFECTYN => Some((c::MSG_SELECT_EFFECTYN, f[2])),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        asked,
+        [(c::MSG_SELECT_EFFECTYN, 10), (c::MSG_SELECT_CHAIN, 1)]
+    );
 }
 
 /// "You can activate each of these effects once per turn": one used is offered again, one declined is not (md A46).

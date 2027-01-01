@@ -577,6 +577,8 @@ pub const DUEL_MD_PHASE_STAY: u64 = 1 << 61;
 /// Its `MSG_SELECT_YESNO` descriptions (no system string has them).
 pub const DESC_MD_STAY_MAIN: u64 = (1 << 62) + 66;
 pub const DESC_MD_STAY_BATTLE: u64 = (1 << 62) + 96;
+/// The pick hint of our fork's question in which order cards just placed face-down lie, from the left (md A83).
+pub const HINT_MD_ARRANGE: u64 = (1 << 62) + 479;
 /// Fork extension (md A37): a monster with a choice of both is asked its battle position before its zone,
 /// with [`MSG_POSITION_PLACES`] before that prompt.
 pub const DUEL_MD_POSITION_FIRST: u64 = 1 << 60;

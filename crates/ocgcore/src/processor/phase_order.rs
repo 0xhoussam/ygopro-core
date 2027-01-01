@@ -10,6 +10,8 @@
 //!    the next one, anything that happens goes back to 1. Each is offered until the player says no, and a no to the effect in
 //!    the GY of some cards (`Duel.MdDeclinedByCard`, md A60) counts for the player's other copies there too;
 //! 3. in the End Phase, the hand limit; after a discard, 2 again.
+//!
+//! An effect "at the start of" a phase comes before the first window ([`START`], md A80).
 
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
@@ -21,11 +23,18 @@ use crate::processor::{Flow, PhaseStep, Unit};
 use crate::types::constants as c;
 use crate::types::Player;
 
+/// Added to the phase of `Duel.MdPhaseOrder`: the cards whose waiting effect comes at the start of it, before the windows.
+const START: u32 = 0x1_0000;
+
 /// Where a `Unit::PhaseEvent` is, in a duel with `DUEL_MD_CHAIN_EFFECT`.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(crate) struct PhaseAsk {
     /// The windows are over: the waiting effects come.
     waiting: bool,
+    /// The effects at the start of the phase were looked for.
+    started: bool,
+    /// Only those come ([`START`]).
+    start: bool,
     /// The effects the player declined and the ones that had to be used, with the field id of their card (a card that comes back is a new one).
     asked: Vec<(EffectId, u32)>,
     /// The cards of `Duel.MdDeclinedByCard` whose effect in the GY a player declined.
@@ -36,6 +45,15 @@ impl PhaseAsk {
     /// Something happened: the windows again.
     pub(crate) fn windows(&mut self) {
         self.waiting = false;
+        self.start = false;
+    }
+
+    /// The phase begins: first the effects at the start of it.
+    pub(crate) fn begin(&mut self) {
+        if !std::mem::replace(&mut self.started, true) {
+            self.waiting = true;
+            self.start = true;
+        }
     }
 
     /// Both players passed, or the turn player discarded: the waiting effects.
@@ -92,8 +110,18 @@ impl Duel {
         };
         let data = &self.cards[self.handler_of(effect).0 as usize].data;
         [data.code, data.alias].iter().all(|&code| {
-            !foreign.contains(&code) && !self.core.phase_order.contains_key(&(phase, code))
+            !foreign.contains(&code)
+                && !self.core.phase_order.contains_key(&(phase, code))
+                && !self.core.phase_order.contains_key(&(phase | START, code))
         })
+    }
+
+    /// Whether `effect` is one "at the start of" the phase.
+    fn at_start(&self, phase: u32, effect: EffectId) -> bool {
+        let data = &self.cards[self.handler_of(effect).0 as usize].data;
+        [data.code, data.alias]
+            .iter()
+            .any(|&code| self.core.phase_order.contains_key(&(phase | START, code)))
     }
 
     /// The card of a waiting effect in the GY, if a no to it counts for every copy.
@@ -198,6 +226,9 @@ impl Duel {
         let tp = self.infos.turn_player;
         for player in [tp, tp.opponent()] {
             let mut waiting = self.waiting_effects(phase, player);
+            if ask.start {
+                waiting.retain(|w| self.at_start(phase, w.effect));
+            }
             waiting.retain(|w| {
                 let declined = |code| ask.declined.contains(&(player, code));
                 !w.trigger
@@ -228,6 +259,11 @@ impl Duel {
                 effect: Some(next.effect),
             });
             return Flow::Next;
+        }
+        if ask.start {
+            ask.windows();
+            *is_opponent = false;
+            return Flow::Restart;
         }
         Flow::goto(PhaseStep::CheckEnd)
     }

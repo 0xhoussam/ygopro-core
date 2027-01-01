@@ -2208,9 +2208,6 @@ fn announce_number(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         options.push(u64::from_lua(cx, -1)?);
         Ok(())
     })?;
-    if duel(cx)?.take_only_answer(&options) {
-        return announce_number_done(cx);
-    }
     duel(cx)?.tell_asker();
     duel(cx)?.start_announce_number(player, options);
     Ok(Flow::YieldThen(announce_number_done))
@@ -2250,9 +2247,6 @@ fn announce_number_range(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         .collect();
     if options.is_empty() {
         return Ok(Flow::Return);
-    }
-    if duel(cx)?.take_only_answer(&options) {
-        return announce_number_done(cx);
     }
     duel(cx)?.tell_asker();
     duel(cx)?.start_announce_number(player, options);
@@ -4027,7 +4021,8 @@ fn confirm_cards(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     {
         duel(cx)?.emit_hand_look(crate::ids::GroupId(id));
     }
-    duel(cx)?.confirm_cards(player, cards);
+    duel(cx)?.confirm_cards(player, cards.clone());
+    duel(cx)?.arrange_shown(player, &cards);
     Ok(Flow::Yield)
 }
 

@@ -2796,3 +2796,37 @@ fn no_tributes_goes_back_to_the_choice_of_the_monster() {
         ]
     );
 }
+
+/// "You can only control 1 ...": with one face-up, another can only be Special Summoned face-down, and a Summon that
+/// did not ask first fails.
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_second_copy_of_a_unique_monster_cannot_be_special_summoned() {
+    for (unique, want) in [
+        ("one = false", 3),
+        ("one = true; c1:SetUniqueOnField(1, 0, aux_any, 4)", 6),
+    ] {
+        let script = format!(
+            "function aux_any() return true end
+             {unique}
+             local e = Effect.CreateEffect(c1); e:SetType({}); e:SetCode({}); e:SetRange({})
+             e:SetOperation(function()
+                 if c0:IsCanBeSpecialSummoned(e, 0, 0, false, false) then count() end
+                 if c0:IsCanBeSpecialSummoned(e, 0, 0, false, false, {}) then count() count() end
+                 if one and Duel.SpecialSummon(c0, 0, 0, 0, false, false, {}) == 0 then count() count() count() count() end
+             end)
+             c1:RegisterEffect(e)",
+            c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_CONTINUOUS,
+            c::EVENT_PHASE_START | c::PHASE_MAIN1,
+            c::LOCATION_MZONE,
+            c::POS_FACEDOWN_DEFENSE,
+            c::POS_FACEUP_ATTACK,
+        );
+        let down = Position::FACEDOWN_DEFENSE;
+        let mut d = play(2, Location::HAND, down, &script, &[], 0);
+        assert_eq!(ran(&mut d), want);
+    }
+}

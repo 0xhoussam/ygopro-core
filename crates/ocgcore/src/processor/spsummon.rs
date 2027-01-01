@@ -298,6 +298,15 @@ impl Duel {
         {
             sumpos = (sumpos & c::POS_FACEUP as u32) | ((sumpos & c::POS_FACEDOWN as u32) >> 1);
         }
+        // "You can only control 1 ..." with one already face-up
+        if sumpos & c::POS_FACEUP as u32 != 0
+            && self.check_unique_onfield(card, toplayer, c::LOCATION_MZONE as u32, None)
+        {
+            sumpos &= !(c::POS_FACEUP as u32);
+            if sumpos == 0 {
+                return false;
+            }
+        }
         let sumtype = sumtype | SUMMON_TYPE_SPECIAL;
         if sumplayer <= 1
             && !self.is_player_can_spsummon(
@@ -478,6 +487,11 @@ impl Duel {
             positions =
                 (positions & c::POS_FACEUP as u32) | ((positions & c::POS_FACEDOWN as u32) >> 1);
         }
+        if positions & c::POS_FACEUP as u32 != 0
+            && self.check_unique_onfield(target, playerid, c::LOCATION_MZONE as u32, None)
+        {
+            positions &= !(c::POS_FACEUP as u32);
+        }
         let forced = self.filter_player_effect(sumplayer, c::EFFECT_FORCE_SPSUMMON_POSITION);
         self.prepare_special_summon(
             target, sumtype, sumplayer, playerid, nocheck, nolimit, positions, &forced,
@@ -543,6 +557,13 @@ impl Duel {
                     u64::from(k.data.card_type) & c::TYPE_MONSTER == 0,
                 );
                 if on_field
+                    || (positions & c::POS_FACEDOWN as u32 == 0
+                        && self.check_unique_onfield(
+                            target,
+                            playerid,
+                            c::LOCATION_MZONE as u32,
+                            None,
+                        ))
                     || !self.is_player_can_spsummon(
                         reason_effect,
                         sumtype,

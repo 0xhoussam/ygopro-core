@@ -2840,6 +2840,78 @@ fn an_effect_can_replay_an_attack() {
     assert!(!log.contains(&c::MSG_BATTLE), "{log:?}");
 }
 
+/// A quick effect may be keyed to `EVENT_BATTLE_CONFIRM` (G Golem Dignified Trilithon).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_quick_effect_can_wait_for_the_time_before_damage_calculation() {
+    let card = |owner, code, location, sequence, position| NewCard {
+        team: owner,
+        duelist: 0,
+        controller: owner,
+        code,
+        location,
+        sequence,
+        position,
+    };
+    let (one, two) = (Player::One, Player::Two);
+    let mut b = Duel::builder(Data)
+        .seed([1, 2, 3, 4])
+        .flags(c::DUEL_MD_CHAIN_EFFECT | c::DUEL_ATTACK_FIRST_TURN)
+        .card(card(one, 1, Location::MZONE, 0, Position::FACEUP_ATTACK))
+        .card(card(two, 2, Location::MZONE, 0, Position::FACEUP_ATTACK))
+        .card(card(two, 5, Location::GRAVE, 0, Position::FACEUP_ATTACK));
+    for (player, s) in (0..8).flat_map(|s| [(one, s), (two, s)]) {
+        b = b.card(card(
+            player,
+            3,
+            Location::DECK,
+            s,
+            Position::FACEDOWN_DEFENSE,
+        ));
+    }
+    let mut d = b.build().unwrap();
+    let h = d.cards[2].lua.clone();
+    d.lua_mut().set_global_object("c2", &h);
+    let script = format!(
+        "local e = Effect.CreateEffect(c2); e:SetType({}); e:SetCode({}); e:SetRange({})
+         e:SetCountLimit(1)
+         e:SetOperation(function() end); c2:RegisterEffect(e)",
+        c::EFFECT_TYPE_QUICK_O,
+        c::EVENT_BATTLE_CONFIRM,
+        c::LOCATION_GRAVE,
+    );
+    assert!(d.load_script("=t", script.as_bytes()), "{:?}", d.error());
+    d.start();
+    let mut log = Vec::new();
+    for _ in 0..200 {
+        let status = d.process();
+        let mut last = 0;
+        for f in crate::wire::frames(&d.take_messages()).unwrap() {
+            last = u64::from(f[0]);
+            log.push(last);
+        }
+        if status == crate::Status::Awaiting {
+            let answer: i32 = match last {
+                c::MSG_SELECT_CHAIN => 0,
+                c::MSG_SELECT_CARD => {
+                    d.respond(&[0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+                    continue;
+                }
+                c::MSG_SELECT_IDLECMD => 6,
+                c::MSG_SELECT_BATTLECMD => 1,
+                _ => -1,
+            };
+            d.respond(&answer.to_le_bytes());
+        }
+    }
+    let at = |m: u64| log.iter().position(|&l| l == m);
+    let (chain, battle) = (at(c::MSG_CHAINING), at(c::MSG_BATTLE));
+    assert!(chain.is_some() && chain < battle, "{log:?} {:?}", d.error());
+}
+
 /// The monsters of a Pendulum Summon get their zones in the order of the picks (md A72).
 #[test]
 #[cfg_attr(

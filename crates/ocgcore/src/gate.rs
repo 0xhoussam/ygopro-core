@@ -64,7 +64,9 @@ const SINGLE_TRIGGER_EVENTS: [u64; 47] = [
     c::EVENT_SSET,
 ];
 
-const CONTINUOUS_EVENTS: [u64; 65] = [
+const CONTINUOUS_EVENTS: [u64; 66] = [
+    // `AttackCheckB`: a quick effect "before damage calculation" (G Golem Dignified Trilithon)
+    c::EVENT_BATTLE_CONFIRM,
     c::EVENT_PRE_BATTLE_DAMAGE,
     c::EVENT_PREDRAW,
     c::EVENT_EQUIP,

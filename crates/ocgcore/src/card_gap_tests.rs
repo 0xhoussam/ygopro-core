@@ -141,6 +141,33 @@ fn an_activated_spell_is_returned_to_the_hand_instead() {
     assert_eq!(d.cards[0].location, Location::HAND.bits() as u8);
 }
 
+/// "You can only control 1 ...": with one face-up, another cannot be activated.
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_second_copy_of_a_unique_card_cannot_be_activated() {
+    for (unique, want) in [("", 1), ("c1:SetUniqueOnField(1, 0, aux_any, 0xc)", 0)] {
+        let script = format!(
+            "function aux_any() return true end
+             {unique}
+             a = effect({}, {})
+             c0:RegisterEffect(a)
+             local e = Effect.GlobalEffect(); e:SetType({}); e:SetCode({})
+             e:SetOperation(function() if a:IsActivatable(0) then count() end end)
+             Duel.RegisterEffect(e, 0)",
+            c::EFFECT_TYPE_ACTIVATE,
+            c::EVENT_FREE_CHAIN,
+            c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_CONTINUOUS,
+            c::EVENT_PHASE_START | c::PHASE_MAIN1,
+        );
+        let down = Position::FACEDOWN_DEFENSE;
+        let mut d = play(SPELL, Location::HAND, down, &script, &[], 0);
+        assert_eq!(ran(&mut d), want);
+    }
+}
+
 fn at_startup(location: Location, script: &str) -> Duel {
     play(1, location, Position::FACEUP_ATTACK, script, &[], 0)
 }

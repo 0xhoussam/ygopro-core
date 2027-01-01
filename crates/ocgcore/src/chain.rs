@@ -1448,7 +1448,7 @@ impl Duel {
     }
 
     /// The `EFFECT_TYPE_ACTIVATE` branch of `effect::is_activateable`, for the Spell cards
-    /// [`Duel::effect_is_supported`] admits (no unique, `EFFECT_FLAG_LIMIT_ZONE`, Field, Pendulum
+    /// [`Duel::effect_is_supported`] admits (no `EFFECT_FLAG_LIMIT_ZONE`, Field, Pendulum
     /// or Counter cards, and no continuous trap whose `get_cteffect` could allow a Damage Step
     /// activation).
     fn activate_card_checks(
@@ -1473,6 +1473,10 @@ impl Duel {
             )
         };
         if controller != player && flags & eflag::BOTH_SIDE == 0 {
+            return false;
+        }
+        // "You can only control 1 ..." with one already face-up
+        if self.check_unique_onfield(handler, player, c::LOCATION_SZONE as u32, None) {
             return false;
         }
         let phase = u64::from(self.infos.phase);

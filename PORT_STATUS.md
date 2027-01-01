@@ -81,6 +81,8 @@ is created, via the `emit!` macro, and at the end of `process`; `Card::stat_repo
 | The used cards of a chain go to the Graveyard in the order their links resolved (md A58, `DUEL_MD_CHAIN_EFFECT`) | `used_cards_are_sent_in_the_order_they_resolved` |
 | "Used as material" of a Summon by procedure is raised in the order the materials were picked (md A59, `DUEL_MD_CHAIN_EFFECT`) | `procedure_materials_trigger_in_the_order_of_the_picks` |
 | A no to an effect that waits in the GY for a phase counts for every copy of the cards of `Duel.MdDeclinedByCard(codes)` (md A60, `DUEL_MD_CHAIN_EFFECT`) | `a_no_to_a_waiting_effect_can_count_for_every_copy` |
+| `MSG_LENT_EFFECTS` names, with the prompt, the monsters a material or an equipped card gives an effect to (md A61, `DUEL_MD_CHAIN_EFFECT`) | `a_monster_with_a_lent_effect_is_named` |
+| `Duel.RemoveOverlayCard` asks for the monster of each material first, then for the material: a fixed number one by one, an open one until the player stops; an activation's cost can go back to the monster (md A62, `DUEL_MD_CHAIN_EFFECT`) | `a_material_is_detached_from_a_chosen_monster` |
 
 `EFFECT_UNSTOPPABLE_ATTACK` (code 404, a single effect) is now admitted by the effect-support gate (its consumers in battle were
 already ported). Upstream creates `MSG_MOVE` before the card changes place and fills it in afterwards; the port builds it

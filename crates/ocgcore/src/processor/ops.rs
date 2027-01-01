@@ -1025,6 +1025,23 @@ impl Duel {
         }
     }
 
+    /// A pick of [`Unit::RemoveOverlay`]: 1 to `max` of `cards`.
+    fn pick_to_detach(&mut self, player: u8, cards: Vec<CardId>, max: u8, cancelable: bool) {
+        self.core.selection.select_cards = cards;
+        emit!(self, |w| {
+            w.u8(c::MSG_HINT as u8)
+                .u8(c::HINT_SELECTMSG as u8)
+                .u8(player)
+                .u64(519);
+        });
+        self.proc.emplace(Unit::SelectCard {
+            player: Player::from_id(player).expect("player"),
+            cancelable,
+            min: 1,
+            max,
+        });
+    }
+
     /// Upstream: `field::process(Processors::RemoveOverlay&)`, with the `EFFECT_OVERLAY_REMOVE_REPLACE` offer of steps 0 and 1.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn remove_overlay(
@@ -1038,6 +1055,7 @@ impl Duel {
         max: u16,
         used_replace: &mut bool,
         replaced: &mut i32,
+        picked: &mut Option<Vec<CardId>>,
         state: RemoveOverlayStep,
     ) -> Flow {
         match state {
@@ -1129,6 +1147,9 @@ impl Duel {
                     }
                     *replaced = replace_count;
                 }
+                if picked.is_some() {
+                    return Flow::goto(RemoveOverlayStep::Holder);
+                }
                 self.core.selection.select_cards =
                     self.overlay_cards_of(rplayer, own, oppo, group.clone());
                 emit!(self, |w| {
@@ -1146,7 +1167,7 @@ impl Duel {
                 Flow::Next
             }
             RemoveOverlayStep::Send => {
-                let cards = self.return_cards.list.clone();
+                let cards = (picked.clone()).unwrap_or_else(|| self.return_cards.list.clone());
                 let effect = self.core.reason_effect;
                 self.send_to_grave_by(cards, effect, reason, Player::from_id(rplayer), None);
                 Flow::Next
@@ -1155,6 +1176,59 @@ impl Duel {
                 let n = self.returns_i32() + *replaced;
                 self.set_returns_i32(n);
                 Flow::Done
+            }
+            // Fork extension (md A62): the monster the next material comes from, even if only one has any.
+            RemoveOverlayStep::Holder => {
+                let taken = picked.as_deref().unwrap_or_default();
+                let mut holders: Vec<CardId> = Vec::new();
+                for m in self.overlay_cards_of(rplayer, own, oppo, group.clone()) {
+                    match self.cards[m.0 as usize].overlay_target {
+                        Some(h) if !taken.contains(&m) && !holders.contains(&h) => holders.push(h),
+                        _ => {}
+                    }
+                }
+                if holders.is_empty() {
+                    return Flow::goto(RemoveOverlayStep::Send);
+                }
+                let cancelable = taken.len() as i32 + *replaced >= i32::from(min);
+                self.pick_to_detach(rplayer, holders, 1, cancelable);
+                Flow::Next
+            }
+            RemoveOverlayStep::Materials => {
+                let Some(&holder) = (!self.return_cards.canceled)
+                    .then_some(&self.return_cards.list)
+                    .and_then(|l| l.first())
+                else {
+                    return Flow::goto(RemoveOverlayStep::Send);
+                };
+                let taken = picked.as_deref().unwrap_or_default();
+                let mut left = self.overlay_cards_of(rplayer, false, false, Some(vec![holder]));
+                left.retain(|m| !taken.contains(m));
+                // A fixed number goes one by one, an open one as many as the holder has.
+                let most = if max > min {
+                    usize::from(max) - *replaced as usize - taken.len()
+                } else {
+                    1
+                };
+                let most = most.min(left.len()) as u8;
+                // The cost of an activation can go back to the choice of the monster.
+                let back = reason & c::REASON_COST as u32 != 0
+                    && self.core.reason_effect.is_some_and(|e| {
+                        u64::from(self.effects[e.0 as usize].kind) & c::EFFECT_TYPE_ACTIONS != 0
+                    });
+                self.pick_to_detach(rplayer, left, most, back);
+                Flow::Next
+            }
+            RemoveOverlayStep::Took => {
+                let all = picked.get_or_insert_default();
+                if !self.return_cards.canceled {
+                    all.extend(self.return_cards.list.iter().copied());
+                }
+                Flow::goto(if all.len() as i32 + *replaced >= i32::from(max) {
+                    RemoveOverlayStep::Send
+                } else {
+                    RemoveOverlayStep::Holder
+                })
             }
             RemoveOverlayStep::Finish => Flow::Done,
         }

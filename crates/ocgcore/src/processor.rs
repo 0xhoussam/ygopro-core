@@ -247,6 +247,9 @@ pub(crate) enum Unit {
         max: u16,
         used_replace: bool,
         replaced: i32,
+        /// Fork extension (md A62): the materials picked so far, one holder after the other; `None`: one pick
+        /// over every material.
+        picked: Option<Vec<CardId>>,
     },
     AttackDisable,
     Equip {
@@ -914,7 +917,7 @@ steps! {
 
 steps! {
     /// `RemoveOverlay`: offer replace effects, choose the materials, send them to the Graveyard.
-    RemoveOverlayStep { Plan, Pick, Choose, Send, Report, Finish }
+    RemoveOverlayStep { Plan, Pick, Choose, Send, Report, Holder, Materials, Took, Finish }
 }
 
 steps! {
@@ -1998,6 +2001,7 @@ impl Duel {
                 max,
                 used_replace,
                 replaced,
+                picked,
             } => self.remove_overlay(
                 *reason,
                 group,
@@ -2008,6 +2012,7 @@ impl Duel {
                 *max,
                 used_replace,
                 replaced,
+                picked,
                 RemoveOverlayStep::at(step),
             ),
             Unit::AttackDisable => self.attack_disable(Stage::at(step)),

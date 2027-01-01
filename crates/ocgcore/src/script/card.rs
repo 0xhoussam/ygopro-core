@@ -2823,7 +2823,7 @@ fn remove_overlay_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     }
     let (min, max) = (u16::from_lua(cx, 3)?, u16::from_lua(cx, 4)?);
     let reason = u32::from_lua(cx, 5)?;
-    duel_of(cx)?.start_remove_overlay(reason, Some(vec![id]), player, false, false, min, max);
+    duel_of(cx)?.start_remove_overlay(reason, Some(vec![id]), player, false, false, min, max, false);
     Ok(Flow::YieldThen(remove_overlay_done))
 }
 

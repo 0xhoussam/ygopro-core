@@ -1433,7 +1433,7 @@ fn remove_overlay_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let (min, max) = (u16::from_lua(cx, 4)?, u16::from_lua(cx, 5)?);
     let reason = u32::from_lua(cx, 6)?;
     let group = optional_group_cards(cx, 7)?;
-    duel(cx)?.start_remove_overlay(reason, group, player, own, oppo, min, max);
+    duel(cx)?.start_remove_overlay(reason, group, player, own, oppo, min, max, true);
     Ok(Flow::YieldThen(draw_done))
 }
 

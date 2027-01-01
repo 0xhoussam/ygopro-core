@@ -2118,3 +2118,63 @@ fn a_monster_with_a_lent_effect_is_named() {
     );
     assert_eq!(lent(&equipped), named);
 }
+
+/// Detaching by an effect asks for the monster of each material first, then for the material; an open number can stop
+/// at a monster once it is enough, and the cost of an activation can go back to the monster (md A62).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_material_is_detached_from_a_chosen_monster() {
+    // `cancelable, max, cards` of each pick, and the materials left
+    let run = |cost: bool, min: u32, max: u32, picks: usize| {
+        let detach = format!(
+            "Duel.RemoveOverlayCard(0,1,0,{min},{max},{})",
+            if cost {
+                c::REASON_COST
+            } else {
+                c::REASON_EFFECT
+            }
+        );
+        let set = if cost {
+            format!("e:SetCost(function(_,_,_,_,_,_,_,_,chk) if chk==0 then return true end {detach} end)")
+        } else {
+            format!("e:SetOperation(function() {detach} end)")
+        };
+        let script = format!(
+            "effect(c0,{kind},0,{mz},1,function(e) {set} end)
+             local e = Effect.GlobalEffect(); e:SetType({startup}); e:SetCode({code})
+             e:SetOperation(function() Duel.Overlay(c0,c2) Duel.Overlay(c0,c3) Duel.Overlay(c1,c4) end)
+             Duel.RegisterEffect(e, 0)",
+            startup = c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_CONTINUOUS,
+            code = c::EVENT_STARTUP,
+            kind = c::EFFECT_TYPE_IGNITION,
+            mz = c::LOCATION_MZONE,
+        );
+        let cards = [
+            (10, Location::MZONE, 0),
+            (11, Location::MZONE, 1),
+            (12, Location::HAND, 0),
+            (13, Location::HAND, 1),
+            (14, Location::HAND, 2),
+        ];
+        let mut answers = vec![5];
+        answers.extend(vec![FIRST_CARD; picks]);
+        let (log, d) = original_run(&cards, &script, "", &answers);
+        let asked: Vec<(u8, u8, u8)> = (log.iter())
+            .filter(|f| u64::from(f[0]) == c::MSG_SELECT_CARD)
+            .map(|f| (f[2], f[7], f[11]))
+            .collect();
+        let left: Vec<usize> = (d.cards[..2].iter())
+            .map(|x| x.xyz_materials.len())
+            .collect();
+        (asked, left)
+    };
+    let two = vec![(0, 1, 2), (0, 1, 2), (0, 1, 2), (0, 1, 1)];
+    assert_eq!(run(false, 2, 2, 4), (two, vec![0, 1]));
+    let open = vec![(0, 1, 2), (0, 2, 2), (1, 1, 2)];
+    assert_eq!(run(false, 1, 3, 2), (open, vec![2, 1]));
+    let cost = vec![(0, 1, 2), (1, 1, 2)];
+    assert_eq!(run(true, 1, 1, 2), (cost, vec![1, 1]));
+}

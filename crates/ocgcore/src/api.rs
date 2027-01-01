@@ -2384,7 +2384,12 @@ impl Duel {
         oppo: bool,
         min: u16,
         max: u16,
+        by_holder: bool,
     ) {
+        let by_holder = by_holder
+            && self
+                .field
+                .is_flag(crate::types::constants::DUEL_MD_CHAIN_EFFECT);
         self.proc.emplace(crate::processor::Unit::RemoveOverlay {
             reason,
             group,
@@ -2395,6 +2400,7 @@ impl Duel {
             max,
             used_replace: false,
             replaced: 0,
+            picked: by_holder.then(Vec::new),
         });
     }
 

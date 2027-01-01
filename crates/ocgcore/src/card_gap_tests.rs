@@ -9,8 +9,9 @@ use std::borrow::Cow;
 const SPELL_TOKEN: u32 = 50;
 const SPELL: u32 = 51;
 const TRAP: u32 = 52;
+const LASTING_TRAP: u32 = 53;
 
-/// Every card is a Level 4 Normal Monster, except [`SPELL_TOKEN`], [`SPELL`] and [`TRAP`].
+/// Every card is a Level 4 Normal Monster, except [`SPELL_TOKEN`], [`SPELL`], [`TRAP`] and [`LASTING_TRAP`].
 struct Data;
 impl Host for Data {
     fn card_data(&mut self, code: u32) -> Option<CardData> {
@@ -20,6 +21,8 @@ impl Host for Data {
             c::TYPE_SPELL
         } else if code == TRAP {
             c::TYPE_TRAP
+        } else if code == LASTING_TRAP {
+            c::TYPE_TRAP | c::TYPE_CONTINUOUS
         } else {
             c::TYPE_MONSTER | c::TYPE_NORMAL
         };
@@ -2127,6 +2130,57 @@ fn one_player_picks_both_zones_of_a_switch_of_control() {
         assert_eq!(d.cards[0].controller, Some(Player::Two));
         assert_eq!(d.cards[1].controller, Some(Player::One));
     }
+}
+
+/// A Continuous Trap that was to Special Summon itself and could not goes to the GY (md A71).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_trap_monster_that_is_not_summoned_goes_to_the_gy() {
+    for (summons, place) in [(true, Location::GRAVE), (false, Location::SZONE)] {
+        let script = format!(
+            "local a = Effect.CreateEffect(c0); a:SetType({}); a:SetCode({})
+             a:SetTarget(function(e, tp, eg, ep, ev, re, r, rp, chk)
+                 if chk == 0 then return true end
+                 if {summons} then Duel.SetOperationInfo(0, {}, c0, 1, tp, 0) end
+             end)
+             c0:RegisterEffect(a)",
+            c::EFFECT_TYPE_ACTIVATE,
+            c::EVENT_FREE_CHAIN,
+            crate::chain::CATEGORY_SPECIAL_SUMMON,
+        );
+        let cards = [(LASTING_TRAP, Location::SZONE, 0)];
+        let (_, d) = original_run(&cards, &script, "", &[0]);
+        assert_eq!(d.cards[0].location, place.bits() as u8, "{summons}");
+    }
+}
+
+/// A hint for the player (code 0) may carry `EFFECT_FLAG_SINGLE_RANGE`, which says nothing there.
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_hint_effect_may_carry_the_single_range_flag() {
+    let script = format!(
+        "local a = Effect.CreateEffect(c0); a:SetType({}); a:SetRange({})
+         a:SetOperation(function()
+             local b = Effect.CreateEffect(c0); b:SetType({}); b:SetProperty({})
+             b:SetDescription(1); b:SetReset({}); c0:RegisterEffect(b)
+             Duel.SendtoGrave(c0, {})
+         end)
+         c0:RegisterEffect(a)",
+        c::EFFECT_TYPE_IGNITION,
+        c::LOCATION_MZONE,
+        c::EFFECT_TYPE_SINGLE,
+        crate::chain::eflag::SINGLE_RANGE | 0x0400_0000, // EFFECT_FLAG_CLIENT_HINT
+        0x1fe_1000,
+        c::REASON_EFFECT,
+    );
+    let (_, d) = original_run(&[(10, Location::MZONE, 0)], &script, "", &[5]);
+    assert_eq!(d.cards[0].location, Location::GRAVE.bits() as u8);
 }
 
 /// Cards moved together raise their events in the order they moved, not in the order they were created (md A56).

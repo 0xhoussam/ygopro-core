@@ -1479,7 +1479,7 @@ impl<'a> Gate<'a> {
             // queueing, chain-building): every consumer is ported and every raise site's `event_player` was audited against the oracle
             // (slice W3), so any event is admitted.
             // `EFFECT_FLAG_SINGLE_RANGE` is only read for single effects (`effect::is_available`, `card::filter_effect`)
-            && (d.flag[0] & eflag::SINGLE_RANGE == 0 || self.single_range_ok() || kind & c::EFFECT_TYPE_FIELD != 0)
+            && (d.flag[0] & eflag::SINGLE_RANGE == 0 || self.single_range_ok() || self.flag_effect() || kind & c::EFFECT_TYPE_FIELD != 0)
     }
 }
 

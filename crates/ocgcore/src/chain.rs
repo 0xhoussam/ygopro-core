@@ -20,6 +20,8 @@ use std::collections::HashMap;
 /// `PLAYER_NONE`.
 pub(crate) const PLAYER_NONE: u8 = 2;
 
+/// The script constant: the operation info of a Special Summon.
+pub(crate) const CATEGORY_SPECIAL_SUMMON: u64 = 0x200;
 pub(crate) const CHAIN_DISABLE_ACTIVATE: u32 = 0x01;
 pub(crate) const CHAIN_DISABLE_EFFECT: u32 = 0x02;
 pub(crate) const CHAIN_HAND_EFFECT: u32 = 0x04;
@@ -1955,6 +1957,22 @@ impl Duel {
         }
     }
 
+    /// Fork (md A71): a lasting Trap whose activation was to Special Summon it and that is still in the Spell & Trap Zone
+    /// (no free Monster Zone when it resolved). It goes to the GY, as in the original; its effect negated, it stays.
+    fn trap_monster_failed(&self, link: &Chain, handler: CardId) -> bool {
+        let e = link.triggering_effect;
+        let k = &self.cards[handler.0 as usize];
+        self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+            && link.flag & (CHAIN_DISABLE_ACTIVATE | CHAIN_DISABLE_EFFECT) == 0
+            && u64::from(k.data.card_type) & c::TYPE_TRAP != 0
+            && u64::from(k.location) == c::LOCATION_SZONE
+            && u64::from(self.effects[e.0 as usize].kind) & c::EFFECT_TYPE_ACTIVATE != 0
+            && k.relate_effect.contains(&(e, link.chain_id))
+            && (link.opinfos.get(&CATEGORY_SPECIAL_SUMMON))
+                .and_then(|o| o.op_cards)
+                .is_some_and(|g| self.groups[g.0 as usize].container.contains(&handler))
+    }
+
     /// Upstream: `field::process_instant_event`. Continuous effects, `EFFECT_TYPE_QUICK_F` and
     /// `EFFECT_TYPE_QUICK_O` effects keyed by a raised event are not modelled: one registered
     /// under a raised event code stops the duel. Field triggers are queued as pending chains.
@@ -3483,6 +3501,9 @@ impl Duel {
                         .relate_effect
                         .contains(&(e, cait.chain_id))
                 {
+                    self.cards[handler.0 as usize].status |= c::STATUS_LEAVE_CONFIRMED as u32;
+                }
+                if self.trap_monster_failed(&cait, handler) {
                     self.cards[handler.0 as usize].status |= c::STATUS_LEAVE_CONFIRMED as u32;
                 }
                 if self.field.is_flag(c::DUEL_1_FACEUP_FIELD) {

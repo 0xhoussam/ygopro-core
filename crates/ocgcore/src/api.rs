@@ -1328,7 +1328,21 @@ impl Duel {
         let Some(p) = crate::types::Player::from_id(player) else {
             return;
         };
-        self.core.summoning.summon_cancelable = false;
+        // Fork (md A65): a monster picked for it can be changed until the Summon is made
+        let offer = std::mem::take(&mut self.core.selection.offer);
+        let stays = |&(id, at): &(CardId, u32)| self.cards[id.0 as usize].fieldid_r == at;
+        let again = !set
+            && self.field.is_flag(crate::types::constants::DUEL_MD_CHAIN_EFFECT)
+            && offer.iter().any(|o| o.0 == card && stays(o));
+        self.core.summoning.again = again.then(|| crate::processor::SummonOffer {
+            player: p,
+            cards: offer,
+            ignore_count,
+            proc_effect: peffect,
+            min_tribute,
+            zone,
+        });
+        self.core.summoning.summon_cancelable = again;
         let unit = if set {
             crate::processor::Unit::MonsterSet {
                 player: p,

@@ -338,6 +338,8 @@ pub(crate) enum Unit {
         extra: Option<crate::ids::EffectId>,
         max_allowed: u32,
     },
+    /// Fork (md A65): the monster an effect lets a player Normal Summon is picked once more.
+    SummonAgain,
     /// Upstream: `Processors::SpSummonRule` (without the `EFFECT_SPSUMMON_PROC_G` steps).
     SpSummonRule {
         sumplayer: u8,
@@ -1224,6 +1226,8 @@ pub(crate) struct Selection {
     pub(crate) unselect_cards: Vec<CardId>,
     /// Not upstream (md A57): the cards picked since the last command or the end of the last chain, the last pick last.
     pub(crate) picked: Vec<CardId>,
+    /// Fork (md A65): the cards the last single card was picked from, with their field ids.
+    pub(crate) offer: Vec<(CardId, u32)>,
     /// Not upstream (md A58): the used cards of a chain that go to the Graveyard at its end, in the order their links
     /// resolved.
     pub(crate) used: Vec<CardId>,
@@ -1319,6 +1323,18 @@ pub(crate) struct BattleState {
     pub(crate) attack_target_was_facedown: bool,
 }
 
+/// An effect's Normal Summon (`Duel.Summon`), with the cards its monster was picked from.
+#[derive(Debug, Clone)]
+pub(crate) struct SummonOffer {
+    pub(crate) player: Player,
+    /// The cards, with the field id each had.
+    pub(crate) cards: Vec<(CardId, u32)>,
+    pub(crate) ignore_count: bool,
+    pub(crate) proc_effect: Option<crate::ids::EffectId>,
+    pub(crate) min_tribute: u32,
+    pub(crate) zone: u32,
+}
+
 /// Summons in progress: tributes, choices, costs and what can be summoned.
 #[derive(Debug, Default)]
 pub(crate) struct SummonState {
@@ -1342,6 +1358,8 @@ pub(crate) struct SummonState {
     pub(crate) tributes: Vec<CardId>,
     /// Upstream: `core.summoning.summon_cancelable`.
     pub(crate) summon_cancelable: bool,
+    /// Fork (md A65): the offer an effect's Normal Summon was picked from, to go back to.
+    pub(crate) again: Option<SummonOffer>,
     /// Upstream: `core.summoning.summon_depth`: nesting of `SummonRule` (a Summon started by a summon procedure's operation).
     pub(crate) summon_depth: u8,
     /// Fork (md A50): the way to summon that is asked for may be declined.
@@ -1525,6 +1543,8 @@ pub(crate) struct Core {
     pub(crate) phase_order: phase_order::PhaseOrder,
     /// Fork (md A60): `Duel.MdDeclinedByCard`.
     pub(crate) declined_by_card: phase_order::DeclinedByCard,
+    /// Fork (md A64): `Duel.MdForeign`.
+    pub(crate) foreign: phase_order::Foreign,
     /// Fork extension (md A42): picks that find no card.
     pub(crate) picks: nothing::Picks,
     /// Fork extension (md A43): what effects on a player show.
@@ -2172,6 +2192,7 @@ impl Duel {
                 max_allowed,
                 SummonRuleStep::at(step),
             ),
+            Unit::SummonAgain => self.summon_again(step == 0),
             Unit::SpSummonRule {
                 sumplayer,
                 target,
@@ -4340,6 +4361,7 @@ impl Duel {
                 }
                 if ctype == 0 {
                     self.core.summoning.summon_cancelable = true;
+                    self.core.summoning.again = None;
                     let target = self.core.summoning.summonable[(choice >> 16) as usize];
                     self.proc.emplace(Unit::SummonRule {
                         player: self.infos.turn_player,
@@ -4884,7 +4906,11 @@ impl Duel {
                 }
                 self.core.triggers.spe_effect[usize::from(check_player.id())] = 0;
                 if apart || !self.core.adjust.hand_adjusted {
-                    for e in events(&self.field.effects.trigger_o) {
+                    let mut optional = self.field.effects.trigger_o.range(phase_event);
+                    if apart {
+                        optional.retain(|&e| self.in_phase_window(phase, e));
+                    }
+                    for e in optional {
                         self.effect_set_activate_location(e);
                         if !self.effect_is_activateable(
                             e,
@@ -5005,7 +5031,12 @@ impl Duel {
                         .u8(check_player.id())
                         .u64(hint);
                 });
-                if tf_count == 0 && to_count == 1 && free_chain_count == 0 && cn_count == 0 {
+                if !apart
+                    && tf_count == 0
+                    && to_count == 1
+                    && free_chain_count == 0
+                    && cn_count == 0
+                {
                     let handler =
                         self.handler_of(self.core.chains.select_chains[0].triggering_effect);
                     self.proc.emplace(Unit::SelectEffectYesNo {

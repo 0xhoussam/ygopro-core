@@ -2211,3 +2211,110 @@ fn a_picked_group_is_summoned_in_the_order_of_the_picks() {
         assert_eq!(moved[1], want);
     }
 }
+
+/// An optional effect of a card the original does not list for the phase is offered in the window, that of a card the
+/// original does not have waits (md A64).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn an_effect_the_original_does_not_list_for_a_phase_is_in_the_window() {
+    const END: i32 = 7;
+    let trigger = c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_TRIGGER_O;
+    let cards = [
+        (10, Location::MZONE, 0),
+        (11, Location::MZONE, 1),
+        (12, Location::MZONE, 2),
+    ];
+    let run = |foreign: &str, answers: &[i32]| {
+        let script = format!(
+            "local mz, phase = {mz}, {phase}
+             effect(c0,{trigger},phase,mz,1)
+             effect(c1,{trigger},phase,mz,2)
+             effect(c2,{trigger},phase,mz,3)
+             Duel.MdPhaseOrder({end},'10')
+             {foreign}",
+            mz = c::LOCATION_MZONE,
+            phase = c::EVENT_PHASE | c::PHASE_END,
+            end = c::PHASE_END,
+        );
+        let (log, _) = original_run(&cards, &script, "", answers);
+        let end = log
+            .iter()
+            .position(|f| u64::from(f[0]) == c::MSG_NEW_PHASE && f[1..3] == [0, 2])
+            .unwrap();
+        let (mut window, mut asked) = (Vec::new(), Vec::new());
+        for f in &log[end..] {
+            match u64::from(f[0]) {
+                c::MSG_SELECT_CHAIN if f[12] > 0 => window.push(f[12]),
+                c::MSG_SELECT_EFFECTYN => asked.push(f[2]),
+                _ => {}
+            }
+        }
+        (window, asked)
+    };
+    assert_eq!(run("", &[END, 0, 0, 0]), (vec![], vec![10, 11, 12]));
+    assert_eq!(
+        run("Duel.MdForeign('12')", &[END, -1, 0, 0]),
+        (vec![1], vec![10, 12])
+    );
+    // cards that share a place go by zone
+    let shared = format!(
+        "Duel.MdForeign(''); Duel.MdPhaseOrder({},'12+11')",
+        c::PHASE_END
+    );
+    assert_eq!(run(&shared, &[END, 0, 0, 0]), (vec![], vec![10, 11, 12]));
+}
+
+/// A monster picked for an effect's Normal Summon can be changed at the question of its Tributes (md A65).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn no_tributes_goes_back_to_the_choice_of_the_monster() {
+    let script = format!(
+        "local a = Effect.CreateEffect(c0); a:SetType({}); a:SetRange({})
+         a:SetOperation(function(e, tp)
+             local g = Group.FromCards(c1, c2):Select(tp, 1, 1, nil)
+             Duel.Summon(tp, g:GetFirst(), true, nil)
+         end)
+         c0:RegisterEffect(a)
+         for _, card in ipairs({{c1, c2}}) do
+             local e = Effect.CreateEffect(card); e:SetType({}); e:SetCode({}); e:SetValue(5)
+             card:RegisterEffect(e)
+         end",
+        c::EFFECT_TYPE_IGNITION,
+        c::LOCATION_MZONE,
+        c::EFFECT_TYPE_SINGLE,
+        c::EFFECT_CHANGE_LEVEL,
+    );
+    let cards = [
+        (10, Location::MZONE, 1),
+        (11, Location::HAND, 0),
+        (12, Location::HAND, 1),
+    ];
+    let (log, _) = original_run(
+        &cards,
+        &script,
+        "",
+        &[5, FIRST_CARD, -1, FIRST_CARD, FIRST_CARD],
+    );
+    let kinds = [
+        c::MSG_SELECT_CARD,
+        c::MSG_SELECT_TRIBUTE,
+        c::MSG_RETRY,
+        c::MSG_SUMMONED,
+    ];
+    assert_eq!(
+        of_kinds(&log, &kinds),
+        [
+            c::MSG_SELECT_CARD,
+            c::MSG_SELECT_TRIBUTE,
+            c::MSG_SELECT_CARD,
+            c::MSG_SELECT_TRIBUTE,
+            c::MSG_SUMMONED
+        ]
+    );
+}

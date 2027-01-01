@@ -84,6 +84,8 @@ is created, via the `emit!` macro, and at the end of `process`; `Card::stat_repo
 | `MSG_LENT_EFFECTS` names, with the prompt, the monsters a material or an equipped card gives an effect to (md A61, `DUEL_MD_CHAIN_EFFECT`) | `a_monster_with_a_lent_effect_is_named` |
 | `Duel.RemoveOverlayCard` asks for the monster of each material first, then for the material: a fixed number one by one, an open one until the player stops; an activation's cost can go back to the monster (md A62, `DUEL_MD_CHAIN_EFFECT`) | `a_material_is_detached_from_a_chosen_monster` |
 | Monsters Summoned together get their zones in the order they were picked, if the player picked them all (md A63, `DUEL_MD_CHAIN_EFFECT`) | `a_picked_group_is_summoned_in_the_order_of_the_picks` |
+| `Duel.MdForeign(codes)` names the cards the original does not have; an optional phase effect of any other card that `Duel.MdPhaseOrder` does not list is offered in the player's window (md A64, `DUEL_MD_CHAIN_EFFECT`) | `an_effect_the_original_does_not_list_for_a_phase_is_in_the_window` |
+| A Normal Summon by an effect (`Duel.Summon`) whose monster was picked can be taken back at its Tributes or procedure: the monster is picked again (md A65, `DUEL_MD_CHAIN_EFFECT`) | `no_tributes_goes_back_to_the_choice_of_the_monster` |
 
 `EFFECT_UNSTOPPABLE_ATTACK` (code 404, a single effect) is now admitted by the effect-support gate (its consumers in battle were
 already ported). Upstream creates `MSG_MOVE` before the card changes place and fills it in afterwards; the port builds it

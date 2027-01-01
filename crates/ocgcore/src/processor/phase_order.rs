@@ -54,6 +54,9 @@ pub(crate) type PhaseOrder = HashMap<(u32, u32), u16>;
 /// `Duel.MdDeclinedByCard`: a no to the effect in the GY of one of these cards counts for every copy.
 pub(crate) type DeclinedByCard = HashSet<u32>;
 
+/// `Duel.MdForeign`: the cards the original does not have; `None` until told.
+pub(crate) type Foreign = Option<HashSet<u32>>;
+
 /// An effect that waits for the phase.
 struct Waiting {
     effect: EffectId,
@@ -64,15 +67,33 @@ struct Waiting {
 }
 
 impl Duel {
-    pub(crate) fn md_phase_order(&mut self, phase: u32, codes: &[u32]) {
-        for (place, &code) in (0..).zip(codes) {
-            // a card listed twice waits at its first place
-            self.core.phase_order.entry((phase, code)).or_insert(place);
+    pub(crate) fn md_phase_order(&mut self, phase: u32, places: &[Vec<u32>]) {
+        for (place, codes) in (0..).zip(places) {
+            for &code in codes {
+                // a card listed twice waits at its first place
+                (self.core.phase_order.entry((phase, code))).or_insert(place);
+            }
         }
     }
 
     pub(crate) fn md_declined_by_card(&mut self, codes: &[u32]) {
         self.core.declined_by_card.extend(codes);
+    }
+
+    pub(crate) fn md_foreign(&mut self, codes: &[u32]) {
+        (self.core.foreign.get_or_insert_default()).extend(codes);
+    }
+
+    /// Fork (md A64): an optional effect of a card that the original has, but does not list for the phase, does not wait:
+    /// it is offered in the player's window, with the fast effects.
+    pub(crate) fn in_phase_window(&self, phase: u32, effect: EffectId) -> bool {
+        let Some(foreign) = &self.core.foreign else {
+            return false;
+        };
+        let data = &self.cards[self.handler_of(effect).0 as usize].data;
+        [data.code, data.alias].iter().all(|&code| {
+            !foreign.contains(&code) && !self.core.phase_order.contains_key(&(phase, code))
+        })
     }
 
     /// The card of a waiting effect in the GY, if a no to it counts for every copy.
@@ -106,6 +127,9 @@ impl Duel {
         ];
         for (effects, optional) in triggers {
             for effect in effects {
+                if optional && self.in_phase_window(phase, effect) {
+                    continue;
+                }
                 self.effect_set_activate_location(effect);
                 if self.effect_is_activateable(effect, player.id(), &nil_event, [false; 5]) {
                     out.push(Waiting {

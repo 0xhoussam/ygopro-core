@@ -223,6 +223,12 @@ impl Duel {
         list.dedup();
         let unique = before == list.len();
         if unique {
+            self.core.selection.offer = match picks[..] {
+                [_] => (self.core.selection.select_cards.iter())
+                    .map(|&id| (id, self.cards[id.0 as usize].fieldid_r))
+                    .collect(),
+                _ => Vec::new(),
+            };
             picks.into_iter().for_each(|id| self.note_pick(id));
         }
         self.return_cards.list = list;

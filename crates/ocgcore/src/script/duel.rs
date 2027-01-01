@@ -3637,13 +3637,15 @@ fn md_pick_rule(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 }
 
 /// Fork extension (md A46): `Duel.MdPhaseOrder(phase, codes)`: the order in which the effects that wait for `phase` are
-/// used, by the codes of their cards, separated by commas.
+/// used, by the codes of their cards, separated by commas. Cards joined with `+` share a place: theirs go by zone.
 fn md_phase_order(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(2)?;
     let phase = u32::from_lua(cx, 1)?;
     let codes = cx.display_string(2).unwrap_or_default();
-    let codes: Vec<u32> = codes.split(',').filter_map(|w| w.parse().ok()).collect();
-    duel(cx)?.md_phase_order(phase, &codes);
+    let places: Vec<Vec<u32>> = (codes.split(','))
+        .map(|p| p.split('+').filter_map(|w| w.parse().ok()).collect())
+        .collect();
+    duel(cx)?.md_phase_order(phase, &places);
     Ok(Flow::Return)
 }
 
@@ -3654,6 +3656,16 @@ fn md_declined_by_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let codes = cx.display_string(1).unwrap_or_default();
     let codes: Vec<u32> = codes.split(',').filter_map(|w| w.parse().ok()).collect();
     duel(cx)?.md_declined_by_card(&codes);
+    Ok(Flow::Return)
+}
+
+/// Fork extension (md A64): `Duel.MdForeign(codes)`, separated by commas: the cards the original does not have. From then on, an
+/// optional effect of any other card that `Duel.MdPhaseOrder` does not name for a phase is offered in the player's window.
+fn md_foreign(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let codes = cx.display_string(1).unwrap_or_default();
+    let codes: Vec<u32> = codes.split(',').filter_map(|w| w.parse().ok()).collect();
+    duel(cx)?.md_foreign(&codes);
     Ok(Flow::Return)
 }
 
@@ -4663,6 +4675,7 @@ pub fn register(state: &mut State) {
             ("MdPickRule", md_pick_rule),
             ("MdPhaseOrder", md_phase_order),
             ("MdDeclinedByCard", md_declined_by_card),
+            ("MdForeign", md_foreign),
             ("MdShowRule", md_show_rule),
             ("DiscardHand", discard_hand),
             ("Recover", recover),

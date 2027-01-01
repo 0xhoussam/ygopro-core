@@ -13,6 +13,9 @@ use crate::ids::EffectId;
 use crate::types::constants as c;
 use crate::types::Player;
 
+/// `HINTMSG_SUMMON` of the card scripts.
+const HINTMSG_SUMMON: u64 = 508;
+
 impl Duel {
     /// Upstream: `field::break_effect(clear_sent)`: clears the timing hints and the sent cards,
     /// and files the instant events as used. The queued optional triggers (`MSG_MISSED_EFFECT`)
@@ -155,6 +158,57 @@ impl Duel {
                 extra_release_effect: None,
             });
         }
+    }
+
+    /// The player took a Normal Summon back. One that an effect lets them make goes back to the choice of its monster
+    /// (md A65).
+    fn summon_declined(&mut self) -> Flow {
+        self.core.summoning.summon_depth -= 1;
+        if self.core.summoning.again.is_some() {
+            self.proc.emplace(Unit::SummonAgain);
+        }
+        Flow::Done
+    }
+
+    /// `Unit::SummonAgain`: asks for the monster, then Summons it.
+    pub(super) fn summon_again(&mut self, ask: bool) -> Flow {
+        let Some(offer) = self.core.summoning.again.clone() else {
+            return Flow::Done;
+        };
+        if ask {
+            self.core.selection.select_cards = (offer.cards.iter())
+                .filter(|&&(id, at)| self.cards[id.0 as usize].fieldid_r == at)
+                .map(|&(id, _)| id)
+                .collect();
+            emit!(self, |w| {
+                w.u8(c::MSG_HINT as u8)
+                    .u8(c::HINT_SELECTMSG as u8)
+                    .u8(offer.player.id())
+                    .u64(HINTMSG_SUMMON);
+            });
+            self.proc.emplace(Unit::SelectCard {
+                player: offer.player,
+                cancelable: false,
+                min: 1,
+                max: 1,
+            });
+            return Flow::Next;
+        }
+        let Some(&target) = self.return_cards.list.first() else {
+            return Flow::Done;
+        };
+        self.core.summoning.summon_cancelable = true;
+        self.proc.emplace(Unit::SummonRule {
+            player: offer.player,
+            target,
+            zone: offer.zone,
+            ignore_count: offer.ignore_count,
+            proc_effect: offer.proc_effect,
+            min_tribute: offer.min_tribute,
+            extra: None,
+            max_allowed: 0,
+        });
+        Flow::Done
     }
 
     /// The count options of a Normal Summon / Set once its procedure (`proc_effect`) is known (step 1 of `SummonRule` /
@@ -937,16 +991,15 @@ impl Duel {
                     // nothing to pay or release
                 } else if proc_effect.is_some() {
                     if self.returns_i32() == 0 {
-                        self.core.summoning.summon_depth -= 1;
-                        return Flow::Done;
+                        return self.summon_declined();
                     }
                 } else {
                     if self.return_cards.canceled {
-                        self.core.summoning.summon_depth -= 1;
-                        return Flow::Done;
+                        return self.summon_declined();
                     }
                     self.core.summoning.tributes = self.return_cards.list.clone();
                 }
+                self.core.summoning.again = None;
                 self.core.summoning.summon_cost_effects =
                     self.card_filter_effect(target, c::EFFECT_SUMMON_COST as u32, true);
                 for e in self.core.summoning.summon_cost_effects.clone() {

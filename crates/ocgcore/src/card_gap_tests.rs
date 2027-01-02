@@ -4562,3 +4562,41 @@ fn rulings_about_battle_damage() {
         assert_eq!(lp, want, "{setup}");
     }
 }
+
+/// "Macro Cosmos" or "Banisher of the Light" sent to the GY together with other cards banishes none of them (Konami
+/// Q&A 14592, 22222, 6175).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_banisher_that_leaves_together_banishes_nothing() {
+    for (sent, want) in [("c1", 2), ("c0", 1), ("Group.FromCards(c0, c1)", 1)] {
+        let script = format!(
+            "ran = 0
+             local r = Effect.CreateEffect(c0); r:SetType({field}); r:SetCode({redirect}); r:SetRange({mz})
+             r:SetProperty({flags}); r:SetTargetRange(0xff, 0xff); r:SetValue({removed}); c0:RegisterEffect(r)
+             effect(c2, {ignition}, 0, {mz}, 1, function(e)
+                 e:SetCountLimit(1); e:SetOperation(function()
+                     Duel.SendtoGrave({sent}, 0x40)
+                     local c = c1:IsLocation({mz}) and c0 or c1
+                     ran = c:IsLocation({grave}) and 1 or c:IsLocation({removed}) and 2 or 3
+                 end)
+             end)",
+            field = c::EFFECT_TYPE_FIELD,
+            ignition = c::EFFECT_TYPE_IGNITION,
+            redirect = c::EFFECT_TO_GRAVE_REDIRECT,
+            flags = 0x80 | 0x100 | 0x200,
+            mz = c::LOCATION_MZONE,
+            grave = c::LOCATION_GRAVE,
+            removed = c::LOCATION_REMOVED,
+        );
+        let cards = [
+            (10, Location::MZONE, 0),
+            (11, Location::MZONE, 1),
+            (12, Location::MZONE, 2),
+        ];
+        let (_, mut d) = original_run(&cards, &script, "", &[5]);
+        assert_eq!(ran(&mut d), want, "{sent}: {:?}", d.error());
+    }
+}

@@ -4519,11 +4519,14 @@ fn rulings_about_battle_damage() {
     let halved = "on_player(1, CHANGE, function(e, re, val) return val // 2 end)";
     let fixed = "on_card(CHANGE_BATTLE, 300); ";
     let reflected = "on_player(1, REFLECT, 1); on_card(ALSO, 1)";
+    // half of 1001 is rounded up (Konami Q&A 23944, md A100)
+    let odd = "on_card(100, 1); on_card(CHANGE_BATTLE, 0x80000001)";
     for (setup, want) in [
         ("", [8000, 7000]),
         (halved, [8000, 7500]),
         (&*format!("{fixed}{halved}"), [8000, 7700]),
         (reflected, [7000, 8000]),
+        (odd, [8000, 7499]),
     ] {
         let card = |owner, code, location, sequence, position| NewCard {
             team: owner,

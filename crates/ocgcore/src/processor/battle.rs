@@ -3709,7 +3709,9 @@ impl Duel {
                 continue;
             }
             if half_dam {
-                dmg[i] /= 2;
+                // Fork (md A100): half of an odd number is rounded up (Konami Q&A 23944)
+                let up = self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) && dmg[i] as i32 > 0;
+                dmg[i] = dmg[i] / 2 + u32::from(up) * (dmg[i] % 2);
             }
             if dam_value >= 0 && dmg[i] > 0 {
                 if dam_value > 0 && self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {

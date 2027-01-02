@@ -300,6 +300,7 @@ impl Duel {
                 }
             }
         }
+        self.note_waiting_updates(effect_id, card_id);
         let field_type = kind & ty(c::EFFECT_TYPE_FIELD) != 0;
         let target = if single {
             0

@@ -1308,7 +1308,14 @@ fn register_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         if duel.temp_card().is_some() && duel.effect_owner_card(effect) == duel.temp_card() {
             return Ok(Flow::Return);
         }
-        if !forced {
+        // Fork (md A93): "cannot activate its effects" applies to the player, not to the card (Konami Q&A 22769)
+        let on_player =
+            duel.effects.get(effect.0 as usize).is_some_and(|e| {
+                u64::from(e.code) == crate::types::constants::EFFECT_CANNOT_TRIGGER
+            }) && duel
+                .field
+                .is_flag(crate::types::constants::DUEL_MD_CHAIN_EFFECT);
+        if !forced && !on_player {
             if let Some(re) = duel.reason_effect_value() {
                 if duel.card_immune_to_effect(card, re) == Some(true) {
                     duel.push_reseted_effect(effect);
@@ -2782,19 +2789,7 @@ fn set_unique_on_field(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     } else {
         (u32::from_lua(cx, 4)?, 0)
     };
-    // Fork (md A89): "you can only control 1" of a monster counts monsters, not one that is an Equip Card
-    let duel = duel_of(cx)?;
-    let monster = duel.cards[card.0 as usize].data.card_type & 1 != 0;
-    let anywhere = if monster
-        && duel
-            .field
-            .is_flag(crate::types::constants::DUEL_MD_CHAIN_EFFECT)
-    {
-        0x04
-    } else {
-        0x0c
-    };
-    let location = Option::<u8>::from_lua(cx, 5)?.unwrap_or(anywhere) & 0x0c;
+    let location = Option::<u8>::from_lua(cx, 5)?.unwrap_or(0x0c) & 0x0c;
     duel_of(cx)?
         .set_unique_on_field(card, pos, code, function, u32::from(location))
         .map_err(ScriptError::new)?;

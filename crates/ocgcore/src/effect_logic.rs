@@ -447,6 +447,10 @@ impl Duel {
             if self.eflag(e, flag::IGNORE_IMMUNE) {
                 return true;
             }
+            // Fork (md A93): "cannot activate its effects" applies to the player, not to the card (Konami Q&A 22769)
+            if code == c::EFFECT_CANNOT_TRIGGER && self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
+                return true;
+            }
             if self.effect_is_immuned(e, card) {
                 return false;
             }

@@ -482,10 +482,23 @@ impl Duel {
     ) -> u64 {
         let i = card.0 as usize;
         *temp(&mut self.cards[i]) = base;
-        let effects = self.card_filter_effects(
+        let mut effects = self.card_filter_effects(
             card,
             &[(codes[0], false), (codes[1], false), (codes[2], true)],
         );
+        // Fork (md A93): "this card is also treated as ..." gives way to an effect that changes it, whichever is older
+        // (Konami Q&A 23483)
+        if self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
+            effects.sort_by_key(|&e| {
+                let d = &self.effects[e.0 as usize];
+                let own = u64::from(d.code) == codes[0]
+                    && d.operation == 0
+                    && d.owner == Some(card)
+                    && d.handler == Some(card)
+                    && d.flag[0] & crate::chain::eflag::SINGLE_RANGE != 0;
+                !own
+            });
+        }
         let (mut value, mut alt, mut changed) = (base, 0u64, false);
         for e in effects {
             let (code, operation) = {
@@ -956,6 +969,73 @@ impl Duel {
         out
     }
 
+    /// Fork (md A93): keeps the original ATK and DEF of a Trap Monster that leaves the Monster Zone, which effects about it
+    /// still use (Konami Q&A 16916).
+    pub(crate) fn note_left_stats(&mut self, card: CardId) {
+        let k = &self.cards[card.0 as usize];
+        let trap_monster = self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+            && u64::from(k.location) == c::LOCATION_MZONE
+            && k.data.card_type & c::TYPE_MONSTER as u32 == 0;
+        let stats = trap_monster.then(|| {
+            (
+                self.card_get_base_attack(card),
+                self.card_get_base_defense(card),
+            )
+        });
+        self.cards[card.0 as usize].md_left_stats = stats;
+    }
+
+    fn left_stats(&self, card: CardId) -> Option<(i32, i32)> {
+        let k = &self.cards[card.0 as usize];
+        let gone = u64::from(k.location) & c::LOCATION_ONFIELD == 0
+            && u64::from(k.previous.location) == c::LOCATION_MZONE;
+        k.md_left_stats.filter(|_| gone)
+    }
+
+    /// Fork (md A93): the sum of the card's own changes that did not apply when `set` fixed its ATK or DEF: those come on top of it,
+    /// the others were part of what was fixed (Konami Q&A 19230).
+    fn later_stat_updates(&mut self, set: EffectId, seen: &[EffectId], card: CardId) -> i32 {
+        let later = self.effects[set.0 as usize].md_not_yet.clone();
+        let mut sum = 0i32;
+        for e in later {
+            if seen.contains(&e) {
+                sum = sum.wrapping_add(self.stat_value(e, card));
+            }
+        }
+        sum
+    }
+
+    /// The card's own ATK or DEF changes that wait for a condition while `set` fixes its ATK or DEF.
+    pub(crate) fn note_waiting_updates(&mut self, set: EffectId, card: CardId) {
+        let d = &self.effects[set.0 as usize];
+        let update = match u64::from(d.code) {
+            c::EFFECT_SET_ATTACK_FINAL => c::EFFECT_UPDATE_ATTACK,
+            c::EFFECT_SET_DEFENSE_FINAL => c::EFFECT_UPDATE_DEFENSE,
+            _ => return,
+        };
+        if d.kind & c::EFFECT_TYPE_SINGLE as u16 == 0
+            || d.flag[0] & FLAG_SINGLE_RANGE != 0
+            || !self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+        {
+            return;
+        }
+        let own = self.cards[card.0 as usize]
+            .effects
+            .single
+            .range(update as u32);
+        let mut waiting = Vec::new();
+        for e in own {
+            let d = &self.effects[e.0 as usize];
+            if d.owner == Some(card)
+                && d.flag[0] & FLAG_SINGLE_RANGE != 0
+                && !self.effect_is_available(e)
+            {
+                waiting.push(e);
+            }
+        }
+        self.effects[set.0 as usize].md_not_yet = waiting;
+    }
+
     /// Whether the stat getters apply to this card at all, and the printed value they return
     /// when they do not go through the effect pipeline: `Err(value)` means "return `value`".
     fn stat_gate(&mut self, card: CardId, printed: i32) -> Result<(), i32> {
@@ -1024,6 +1104,9 @@ impl Duel {
     pub(crate) fn card_get_base_attack(&mut self, card: CardId) -> i32 {
         let i = card.0 as usize;
         let printed = self.cards[i].data.attack;
+        if let Some((attack, _)) = self.left_stats(card) {
+            return attack;
+        }
         if let Err(v) = self.stat_gate(card, printed) {
             return v;
         }
@@ -1079,6 +1162,9 @@ impl Duel {
         let i = card.0 as usize;
         if self.cards[i].data.card_type & c::TYPE_LINK as u32 != 0 {
             return 0;
+        }
+        if let Some((_, defense)) = self.left_stats(card) {
+            return defense;
         }
         let printed = self.cards[i].data.defense;
         if let Err(v) = self.stat_gate(card, printed) {
@@ -1160,7 +1246,7 @@ impl Duel {
             self.apply_continuous_bases(card, effects, &mut batk, &mut bdef, Some(0), None);
         self.cards[i].temp_stats[1] = batk;
         let (mut atk, mut up, mut upc, mut swap_final) = (-1i32, 0i32, 0i32, false);
-        let (mut finals, mut finals_r) = (Vec::new(), Vec::new());
+        let (mut finals, mut finals_r, mut seen) = (Vec::new(), Vec::new(), Vec::new());
         for e in effects {
             let (code, kind, flag0) = {
                 let d = &self.effects[e.0 as usize];
@@ -1170,6 +1256,7 @@ impl Duel {
             let single_range = flag0 & FLAG_SINGLE_RANGE != 0;
             match code {
                 c::EFFECT_UPDATE_ATTACK => {
+                    seen.push(e);
                     let v = self.stat_value(e, card);
                     if single && !single_range {
                         up = up.wrapping_add(v);
@@ -1187,7 +1274,7 @@ impl Duel {
                     if single && !single_range {
                         atk = self.stat_value(e, card);
                         up = 0;
-                        upc = 0;
+                        upc = self.later_stat_updates(e, &seen, card);
                     } else if flag0 & FLAG_DELAY == 0 {
                         finals.push(e);
                     } else {
@@ -1272,7 +1359,7 @@ impl Duel {
             self.apply_continuous_bases(card, effects, &mut batk, &mut bdef, None, Some(2));
         self.cards[i].temp_stats[3] = bdef;
         let (mut def, mut up, mut upc, mut swap_final) = (-1i32, 0i32, 0i32, false);
-        let (mut finals, mut finals_r) = (Vec::new(), Vec::new());
+        let (mut finals, mut finals_r, mut seen) = (Vec::new(), Vec::new(), Vec::new());
         for e in effects {
             let (code, kind, flag0) = {
                 let d = &self.effects[e.0 as usize];
@@ -1282,6 +1369,7 @@ impl Duel {
             let single_range = flag0 & FLAG_SINGLE_RANGE != 0;
             match code {
                 c::EFFECT_UPDATE_DEFENSE => {
+                    seen.push(e);
                     let v = self.stat_value(e, card);
                     if single && !single_range {
                         up = up.wrapping_add(v);
@@ -1299,7 +1387,7 @@ impl Duel {
                     if single && !single_range {
                         def = self.stat_value(e, card);
                         up = 0;
-                        upc = 0;
+                        upc = self.later_stat_updates(e, &seen, card);
                     } else if flag0 & FLAG_DELAY == 0 {
                         finals.push(e);
                     } else {

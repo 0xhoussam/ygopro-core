@@ -921,6 +921,15 @@ impl Duel {
                     }
                     if redirect != 0 {
                         let (loc, seq) = (redirect & 0xffff, redirect >> 16);
+                        // Fork (md A93): a card that is "banished when it leaves the field" is not banished by the effect
+                        // that would banish it too (Konami Q&A 23973)
+                        if loc == dest
+                            && loc == c::LOCATION_REMOVED
+                            && reason_now & c::REASON_EFFECT as u32 != 0
+                            && self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+                        {
+                            self.core.selection.md_self_banished.push(id);
+                        }
                         let card = &mut self.cards[id.0 as usize];
                         card.reason &= !(c::REASON_TEMPORARY as u32);
                         card.reason |= c::REASON_REDIRECT as u32;
@@ -964,6 +973,7 @@ impl Duel {
                     *predirect =
                         self.card_is_affected_by_effect(id, c::EFFECT_TO_GRAVE_REDIRECT_CB as u32);
                 }
+                self.note_left_stats(id);
                 self.card_enable_field_effect(id, false);
                 let card = &self.cards[id.0 as usize];
                 if u64::from(card.data.card_type) & c::TYPE_TOKEN != 0 {
@@ -1429,8 +1439,11 @@ impl Duel {
                 Flow::Next
             }
             SendToStep::Report => {
-                self.core.selection.operated_set = targets.clone();
-                self.set_returns_i32(i32::try_from(targets.len()).unwrap_or(i32::MAX));
+                let own = std::mem::take(&mut self.core.selection.md_self_banished);
+                let mut operated = targets.clone();
+                operated.retain(|id| !own.contains(id));
+                self.set_returns_i32(i32::try_from(operated.len()).unwrap_or(i32::MAX));
+                self.core.selection.operated_set = operated;
                 Flow::Done
             }
             SendToStep::Finish => Flow::Next, // resets and effect-bearing sub-steps only matter with effects

@@ -3683,6 +3683,17 @@ fn md_phase_order(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// Fork extension (md A93): `Duel.MdSummonsItself(effect)`: a trigger effect usable in the hand that Special Summons its own
+/// card. A player activates only one such effect in a chain (Konami Q&A 24006); without this the engine only knows it of an
+/// effect that has summoned its card before.
+fn md_summons_itself(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let e = crate::ids::EffectId::from_lua(cx, 1)?;
+    duel(cx)?.effects[e.0 as usize].status |=
+        crate::types::constants::EFFECT_STATUS_SUMMON_SELF as u16;
+    Ok(Flow::Return)
+}
+
 /// Fork extension (md A60): `Duel.MdDeclinedByCard(codes)`, separated by commas: a no to the effect of one of these cards that waits in
 /// the GY for a phase counts for every copy its player has there.
 fn md_declined_by_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
@@ -4745,6 +4756,7 @@ pub fn register(state: &mut State) {
             ("MdNothing", md_nothing),
             ("MdPickRule", md_pick_rule),
             ("MdPhaseOrder", md_phase_order),
+            ("MdSummonsItself", md_summons_itself),
             ("MdDeclinedByCard", md_declined_by_card),
             ("MdForeign", md_foreign),
             ("MdReplayAttack", md_replay_attack),

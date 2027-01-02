@@ -735,6 +735,38 @@ impl Duel {
             && self.cards[monster.0 as usize].status & c::STATUS_BATTLE_RESULT as u32 != 0
     }
 
+    /// The attacks `EFFECT_EXTRA_ATTACK` and `EFFECT_EXTRA_ATTACK_MONSTER` give `card` beyond its first.
+    fn extra_attack_counts(&mut self, card: CardId) -> (i32, i32) {
+        let mut most = |code: u64| {
+            let mut n = 0;
+            for e in self.card_filter_effect(card, code as u32, false) {
+                n = n.max(self.effect_get_value(e, Some(card), &[]) as i32);
+            }
+            n
+        };
+        (
+            most(c::EFFECT_EXTRA_ATTACK),
+            most(c::EFFECT_EXTRA_ATTACK_MONSTER),
+        )
+    }
+
+    /// Fork (md A93): a second or later attack stops when the effect that allows it is negated before the Damage Step
+    /// (Konami Q&A 11046).
+    fn repeat_attack_lost(&mut self, attacker: CardId) -> bool {
+        let k = &self.cards[attacker.0 as usize];
+        let (made, direct) = (k.announce_count, k.announced_cards.has_direct());
+        if self.core.battle.md_repeat_attack != Some((attacker, made)) {
+            return false;
+        }
+        let (any, monsters) = self.extra_attack_counts(attacker);
+        let made = made as i32;
+        made > any
+            && (monsters == 0 || made > monsters || direct)
+            && self
+                .card_is_affected_by_effect(attacker, c::EFFECT_ATTACK_ALL as u32)
+                .is_none()
+    }
+
     /// Upstream: `Adjust` step 14, "attack cancel".
     fn adjust_attack_cancel(&mut self) {
         let Some(attacker) = self.core.battle.attacker else {
@@ -751,7 +783,8 @@ impl Duel {
         let in_damage = self.infos.phase == c::PHASE_DAMAGE as u32
             || self.infos.phase == c::PHASE_DAMAGE_CAL as u32;
         if !in_damage {
-            let capable = self.card_is_capable_attack(attacker);
+            let capable =
+                self.card_is_capable_attack(attacker) && !self.repeat_attack_lost(attacker);
             let k = &self.cards[attacker.0 as usize];
             if !capable
                 || k.controller != k.attack_controler
@@ -887,14 +920,7 @@ impl Duel {
             }
             (4, tg)
         };
-        let mut extra_count = 0;
-        for e in self.card_filter_effect(pcard, c::EFFECT_EXTRA_ATTACK as u32, false) {
-            extra_count = extra_count.max(self.effect_get_value(e, Some(pcard), &[]) as i32);
-        }
-        let mut extra_count_m = 0;
-        for e in self.card_filter_effect(pcard, c::EFFECT_EXTRA_ATTACK_MONSTER as u32, false) {
-            extra_count_m = extra_count_m.max(self.effect_get_value(e, Some(pcard), &[]) as i32);
-        }
+        let (extra_count, extra_count_m) = self.extra_attack_counts(pcard);
         let mut v = Vec::new();
         let announce_count = self.cards[pcard.0 as usize].announce_count as i32;
         if !chain_attack
@@ -2054,6 +2080,12 @@ impl Duel {
             BattleStep::Announce => {
                 self.core.battle.attack_cancelable = true;
                 let attacker = self.core.battle.attacker.expect("attacking");
+                let made = self.cards[attacker.0 as usize].announce_count;
+                self.core.battle.md_repeat_attack = (self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+                    && made > 0
+                    && !forced_attack
+                    && !self.core.battle.chain_attack)
+                    .then_some((attacker, made));
                 let (cards, target) = (&self.cards, self.core.battle.attack_target);
                 self.core.md_negate_sent = None;
                 emit!(self, |w| {

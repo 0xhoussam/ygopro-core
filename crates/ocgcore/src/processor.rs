@@ -1275,6 +1275,8 @@ pub(crate) struct Selection {
     /// Upstream: `core.selection.operated_set`.
     pub(crate) operated_set: Vec<CardId>,
     /// Upstream: `core.triggers.delayed_quick` and `delayed_quick_tmp`.
+    /// Fork (md A93): the cards of the running `SendTo` that are banished because they leave the field.
+    pub(crate) md_self_banished: Vec<CardId>,
     /// Upstream: `core.selection.discarded_set`.
     pub(crate) discarded_set: Vec<CardId>,
 }
@@ -1299,6 +1301,8 @@ pub(crate) struct BattleState {
     pub(crate) attack_rollback: bool,
     pub(crate) opp_mzone: std::collections::BTreeSet<u32>,
     pub(crate) chain_attack: bool,
+    /// Fork (md A93): the attacker and the attacks it had made before, for an attack that only an effect on it allows.
+    pub(crate) md_repeat_attack: Option<(CardId, u32)>,
     pub(crate) chain_attacker_id: u32,
     pub(crate) chain_attack_target: Option<CardId>,
     pub(crate) attack_player: bool,
@@ -1388,6 +1392,8 @@ pub(crate) struct SummonState {
     pub(crate) summon_cost_effects: Vec<crate::ids::EffectId>,
     /// Upstream: `ChangePos::to_grave_set`: Trap Monsters that cannot return to the Spell/Trap Zone.
     pub(crate) pos_to_grave: Vec<CardId>,
+    /// Fork (md A93): the Trap Monsters `Duel.ChangePosition` Set in the Spell & Trap Zone.
+    pub(crate) md_set_back: Vec<CardId>,
     /// Upstream: `core.summoning.summoning_card`.
     pub(crate) summoning_card: Option<CardId>,
     /// Upstream: `core.summoning.summoning_proc_group_type`.
@@ -1427,6 +1433,8 @@ pub(crate) struct ChainState {
     /// Upstream: `core.chains.chain_limit`, `core.chains.chain_limit_p` (the second lasts till the chain ends).
     pub(crate) chain_limit: Vec<ChainLimit>,
     pub(crate) chain_limit_p: Vec<ChainLimit>,
+    /// Fork (md A93): the limits of a Summon by the only chain link, which count once the chain has ended.
+    pub(crate) chain_limit_held: Vec<ChainLimit>,
     /// Upstream: `core.chains.just_sent_cards`, `core.chains.leave_confirmed`.
     pub(crate) just_sent_cards: Vec<CardId>,
     pub(crate) leave_confirmed: Vec<CardId>,
@@ -5240,10 +5248,22 @@ impl Duel {
                 Flow::Next
             }
             PhaseStep::Settle => {
+                // Fork (md A93): effects are only activated after the first discard down to the hand limit
+                // (Konami Q&A 24089)
+                let again =
+                    self.core.adjust.hand_adjusted && self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT);
                 self.core.adjust.hand_adjusted = true;
+                if again {
+                    self.core.triggers.new_fchain.clear();
+                    self.core.triggers.new_ochain.clear();
+                    self.core.triggers.new_fchain_s.clear();
+                    self.core.triggers.new_ochain_s.clear();
+                    self.core.triggers.delayed_quick_tmp.clear();
+                    self.events.delayed_activate_event.clear();
+                }
                 self.proc.emplace(Unit::PointEvent {
-                    skip_trigger: false,
-                    skip_freechain: false,
+                    skip_trigger: again,
+                    skip_freechain: again,
                     skip_new: false,
                 });
                 *is_opponent = false;

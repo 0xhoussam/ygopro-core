@@ -221,6 +221,8 @@ pub struct Card {
     pub(crate) release_param: u32,
     /// Upstream: `summon.location`.
     pub(crate) summon_location: u8,
+    /// Fork (md A93): the original ATK and DEF a Trap Monster had when it left the Monster Zone.
+    pub(crate) md_left_stats: Option<(i32, i32)>,
     /// Upstream: `summon.pzone` (the card was summoned from a Pendulum Zone).
     pub(crate) summon_pzone: bool,
     /// Upstream: `summon.sequence`.
@@ -369,6 +371,7 @@ impl Card {
             stat_reported: [STAT_UNSEEN; 2],
             release_param: 1,
             summon_location: 0,
+            md_left_stats: None,
             summon_pzone: false,
             summon_sequence: 0,
             spsummon_param: 0,

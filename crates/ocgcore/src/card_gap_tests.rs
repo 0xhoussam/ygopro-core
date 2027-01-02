@@ -3656,32 +3656,34 @@ fn a_card_returned_to_the_hand_can_answer_that_it_left() {
     );
 }
 
-/// "You can only control 1 ..." of a monster does not count one that is an Equip Card (Ranryu equipped to Chaos Allure
-/// Queen, md A89).
+/// "You can only control 1 ..." of a monster counts one that is an Equip Card (Konami Q&A 13840, md A93), unless its
+/// script names the Monster Zone only.
 #[test]
 #[cfg_attr(
     miri,
     ignore = "creates a Lua state: Miri cannot execute the C Lua library"
 )]
-fn a_unique_monster_as_an_equip_card_is_not_counted() {
-    let script = format!(
-        "ran = 0
-         function any() return true end
-         c0:SetUniqueOnField(1, 0, any); c1:SetUniqueOnField(1, 0, any)
-         effect(c0, {}, 0, {}, 9, function(e)
-             e:SetOperation(function(e, tp)
-                 if not c1:CheckUniqueOnField(tp, {}) then ran = ran + 1 end
-                 if c1:CheckUniqueOnField(tp, {}) then ran = ran + 2 end
-             end)
-         end)",
-        c::EFFECT_TYPE_IGNITION,
-        c::LOCATION_MZONE,
-        c::LOCATION_MZONE,
-        c::LOCATION_SZONE,
-    );
-    let cards = [(11, Location::MZONE, 0), (11, Location::HAND, 0)];
-    let (_, mut d) = original_run(&cards, &script, "", &[5]);
-    assert_eq!(ran(&mut d), 3, "{:?}", d.error());
+fn a_unique_monster_as_an_equip_card_is_counted() {
+    for (place, want) in [("", 3), (",4", 1)] {
+        let script = format!(
+            "ran = 0
+             function any() return true end
+             c0:SetUniqueOnField(1, 0, any{place}); c1:SetUniqueOnField(1, 0, any{place})
+             effect(c0, {}, 0, {}, 9, function(e)
+                 e:SetOperation(function(e, tp)
+                     if not c1:CheckUniqueOnField(tp, {}) then ran = ran + 1 end
+                     if not c1:CheckUniqueOnField(tp, {}) then ran = ran + 2 end
+                 end)
+             end)",
+            c::EFFECT_TYPE_IGNITION,
+            c::LOCATION_MZONE,
+            c::LOCATION_MZONE,
+            c::LOCATION_SZONE,
+        );
+        let cards = [(11, Location::MZONE, 0), (11, Location::HAND, 0)];
+        let (_, mut d) = original_run(&cards, &script, "", &[5]);
+        assert_eq!(ran(&mut d), want, "{:?}", d.error());
+    }
 }
 
 /// What "return it during the Standby Phase" left behind applies in the order it was made, not by the place of the card
@@ -3860,4 +3862,320 @@ fn a_forced_quick_effect_is_used_together_with_the_activation_of_its_card() {
         assert_eq!(of_kinds(&log, &[c::MSG_SELECT_EFFECTYN]).len(), 1);
         assert_eq!(d.script_global_integer("used").unwrap(), used);
     }
+}
+
+/// "Also treated as ..." gives way to an effect that changes the Attribute (Konami Q&A 23483), a monster turned
+/// face-down forgets where it was Summoned from (23467), and a copied effect tells nothing about itself (24121; md A93).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn rulings_about_attribute_origin_and_copied_effects() {
+    let script = format!(
+        "ran = 0
+         local change = Effect.CreateEffect(c1); change:SetType({field}); change:SetCode({change})
+         change:SetRange({mz}); change:SetTargetRange({mz}, {mz}); change:SetValue(1); c1:RegisterEffect(change)
+         local own = Effect.CreateEffect(c0); own:SetType({single}); own:SetCode({add})
+         own:SetProperty({single_range}); own:SetRange({mz}); own:SetValue(0x20); c0:RegisterEffect(own)
+         effect(c0, {ignition}, 0, {mz}, 9, function(e)
+             e:SetTarget(function(e, tp, eg, ep, ev, re, r, rp, chk)
+                 if chk == 0 then return true end
+                 Duel.SetPossibleOperationInfo(0, {special}, nil, 1, 0, {gy})
+                 if Duel.GetPossibleOperationInfo(0, {special}) then ran = ran | 1 end
+                 Duel.ClearOperationInfo(0)
+                 if not Duel.GetPossibleOperationInfo(0, {special}) then ran = ran | 2 end
+             end)
+             e:SetOperation(function()
+                 if c0:GetAttribute() == 1 then ran = ran | 4 end
+                 Duel.SpecialSummon(c2, 0, 0, 0, false, false, {up})
+                 if c2:IsSummonLocation({gy}) then ran = ran | 8 end
+                 Duel.ChangePosition(c2, {down})
+                 if not c2:IsSummonLocation({gy}) then ran = ran | 16 end
+             end)
+         end)",
+        field = c::EFFECT_TYPE_FIELD,
+        single = c::EFFECT_TYPE_SINGLE,
+        ignition = c::EFFECT_TYPE_IGNITION,
+        change = c::EFFECT_CHANGE_ATTRIBUTE,
+        add = c::EFFECT_ADD_ATTRIBUTE,
+        single_range = crate::chain::eflag::SINGLE_RANGE,
+        special = 0x200,
+        mz = c::LOCATION_MZONE,
+        gy = c::LOCATION_GRAVE,
+        up = c::POS_FACEUP_ATTACK,
+        down = c::POS_FACEDOWN_DEFENSE,
+    );
+    let cards = [
+        (10, Location::MZONE, 0),
+        (11, Location::MZONE, 1),
+        (12, Location::GRAVE, 0),
+    ];
+    let (_, mut d) = original_run(&cards, &script, "", &[5]);
+    assert_eq!(ran(&mut d), 31, "{:?}", d.error());
+}
+
+/// Only the first discard down to the hand limit lets effects be activated (Konami Q&A 24089, md A93).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn the_second_discard_to_the_hand_limit_opens_no_effect() {
+    let script = format!(
+        "ran = 0
+         for _, card in ipairs({{c0, c1}}) do
+             effect(card, {}, {}, nil, 1, function(e)
+                 e:SetProperty({})
+                 e:SetOperation(function() ran = ran + 1; Duel.Draw(0, 1, {}) end)
+             end)
+         end",
+        c::EFFECT_TYPE_SINGLE | c::EFFECT_TYPE_TRIGGER_O,
+        c::EVENT_TO_GRAVE,
+        crate::chain::eflag::DELAY,
+        c::REASON_EFFECT,
+    );
+    let cards = [(10, Location::HAND, 0), (10, Location::HAND, 1)];
+    let answers = [7, FIRST_CARD, 1, FIRST_CARD, 1];
+    let (log, mut d) = original_run(&cards, &script, "", &answers);
+    assert_eq!(ran(&mut d), 1, "{:?}", d.error());
+    let asked = [c::MSG_SELECT_EFFECTYN, c::MSG_SELECT_CARD];
+    assert_eq!(
+        of_kinds(&log, &asked),
+        [
+            c::MSG_SELECT_CARD,
+            c::MSG_SELECT_EFFECTYN,
+            c::MSG_SELECT_CARD
+        ]
+    );
+}
+
+/// A player activates only one trigger effect of a chain that Special Summons its own card from the hand
+/// (Konami Q&A 24006, md A93).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn one_effect_of_a_chain_summons_its_own_card_from_the_hand() {
+    for (mark, asked) in [("", 2), ("Duel.MdSummonsItself(e)", 1)] {
+        let script = format!(
+            "effect(c2, {ignition}, 0, {mz}, 9, function(e)
+                 e:SetOperation(function(e) Duel.RaiseEvent(c2, {event}, e, 0, 0, 0, 0) end)
+             end)
+             for _, card in ipairs({{c0, c1}}) do
+                 effect(card, {trigger}, {event}, {hand}, 1, function(e) {mark} end)
+             end",
+            ignition = c::EFFECT_TYPE_IGNITION,
+            trigger = c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_TRIGGER_O,
+            event = c::EVENT_CUSTOM + 1,
+            mz = c::LOCATION_MZONE,
+            hand = c::LOCATION_HAND,
+        );
+        let cards = [
+            (10, Location::HAND, 0),
+            (11, Location::HAND, 1),
+            (12, Location::MZONE, 0),
+        ];
+        let (log, _) = original_run(&cards, &script, "", &[5, 0, 0, 0, 0]);
+        assert_eq!(
+            of_kinds(&log, &[c::MSG_CHAINING]).len(),
+            1 + asked,
+            "{mark} {:?}",
+            log.iter().map(|m| m[0]).collect::<Vec<_>>()
+        );
+    }
+}
+
+/// A second attack stops when the effect that allows it is negated before the Damage Step (Konami Q&A 11046, md A93).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_second_attack_needs_the_effect_that_allows_it() {
+    for (negate, battles) in [("", 2), ("c0:RegisterEffect(stop)", 1)] {
+        let card = |owner, code, location, sequence, position| NewCard {
+            team: owner,
+            duelist: 0,
+            controller: owner,
+            code,
+            location,
+            sequence,
+            position,
+        };
+        let (one, two) = (Player::One, Player::Two);
+        let mut b = Duel::builder(Data)
+            .seed([1, 2, 3, 4])
+            .flags(c::DUEL_MD_CHAIN_EFFECT | c::DUEL_ATTACK_FIRST_TURN)
+            .card(card(one, 1, Location::MZONE, 0, Position::FACEUP_ATTACK));
+        for (player, s) in (0..8).flat_map(|s| [(one, s), (two, s)]) {
+            b = b.card(card(
+                player,
+                3,
+                Location::DECK,
+                s,
+                Position::FACEDOWN_DEFENSE,
+            ));
+        }
+        let mut d = b.build().unwrap();
+        let h = d.cards[0].lua.clone();
+        d.lua_mut().set_global_object("c0", &h);
+        let script = format!(
+            "local e = Effect.CreateEffect(c0); e:SetType({single}); e:SetCode({extra}); e:SetValue(1); c0:RegisterEffect(e)
+             local attacks = 0
+             local w = Effect.CreateEffect(c0); w:SetType({watch}); w:SetCode({announce})
+             w:SetOperation(function()
+                 attacks = attacks + 1
+                 if attacks == 2 then
+                     local stop = Effect.CreateEffect(c0); stop:SetType({single}); stop:SetCode({disable})
+                     stop:SetProperty(0x400); {negate}
+                 end
+             end)
+             Duel.RegisterEffect(w, 0)",
+            single = c::EFFECT_TYPE_SINGLE,
+            watch = c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_CONTINUOUS,
+            extra = c::EFFECT_EXTRA_ATTACK,
+            announce = c::EVENT_ATTACK_ANNOUNCE,
+            disable = c::EFFECT_DISABLE,
+        );
+        assert!(d.load_script("=t", script.as_bytes()), "{:?}", d.error());
+        d.start();
+        let (mut log, mut ended) = (Vec::new(), false);
+        for _ in 0..300 {
+            let status = d.process();
+            let mut last = Vec::new();
+            for f in crate::wire::frames(&d.take_messages()).unwrap() {
+                last = f.to_vec();
+                log.push(u64::from(f[0]));
+            }
+            if status == crate::Status::Awaiting {
+                let answer: i32 = match u64::from(last[0]) {
+                    c::MSG_SELECT_IDLECMD if ended => break,
+                    c::MSG_SELECT_IDLECMD => 6,
+                    // attack while there is a monster that can
+                    c::MSG_SELECT_BATTLECMD if last[6..10] != [0; 4] => 1,
+                    c::MSG_SELECT_BATTLECMD => {
+                        ended = true;
+                        2
+                    }
+                    _ => -1,
+                };
+                d.respond(&answer.to_le_bytes());
+            }
+        }
+        assert_eq!(d.error(), None);
+        let fought = log.iter().filter(|&&m| m == c::MSG_BATTLE).count();
+        assert_eq!(fought, battles, "{log:?}");
+    }
+}
+
+/// "Cannot be responded to when Summoned" counts after the chain of an effect that Summons, if no other link resolves in
+/// between (Konami Q&A 8159, md A93).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn no_response_to_a_summon_by_an_effect_of_the_first_link() {
+    for (links, responses) in [(1, 0), (2, 1)] {
+        // c0 Summons c1 as chain link `links`; c2 answers a Special Summon
+        let script = format!(
+            "local function summon() Duel.SpecialSummon(c1, 0, 0, 0, false, false, {up}) end
+             if {links} == 1 then
+                 effect(c0, {ignition}, 0, {mz}, 1, function(e) e:SetOperation(summon) end)
+             else
+                 effect(c0, {ignition}, 0, {mz}, 1)
+                 effect(c3, {quick}, {chaining}, {mz}, 2, function(e)
+                     e:SetCountLimit(1)
+                     e:SetOperation(summon)
+                 end)
+             end
+             effect(c1, {own}, {special}, nil, 3, function(e)
+                 e:SetOperation(function() Duel.SetChainLimitTillChainEnd(aux_false) end)
+             end)
+             effect(c2, {trigger}, {special}, {mz}, 4)",
+            ignition = c::EFFECT_TYPE_IGNITION,
+            quick = c::EFFECT_TYPE_QUICK_F,
+            chaining = c::EVENT_CHAINING,
+            own = c::EFFECT_TYPE_SINGLE | c::EFFECT_TYPE_CONTINUOUS,
+            trigger = c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_TRIGGER_F,
+            special = c::EVENT_SPSUMMON_SUCCESS,
+            mz = c::LOCATION_MZONE,
+            up = c::POS_FACEUP_ATTACK,
+        );
+        let script = format!("function aux_false() return false end {script}");
+        let cards = [
+            (10, Location::MZONE, 0),
+            (11, Location::GRAVE, 0),
+            (12, Location::MZONE, 1),
+            (14, Location::MZONE, 2),
+        ];
+        let (log, mut d) = original_run(&cards, &script, "", &[5]);
+        let used = d.script_global_integer("used").unwrap().to_string();
+        assert_eq!(used.matches('4').count(), responses, "{used} {links}");
+        assert_eq!(of_kinds(&log, &[c::MSG_CHAINING]).len(), links + responses);
+    }
+}
+
+/// More of Konami's rulings (md A93): a card banished because it leaves the field is not "banished by this
+/// effect" (23973), "cannot
+/// activate its effects" counts for an unaffected monster (22769), a bonus that did not apply yet comes on top of a halved
+/// ATK (19230), and control for a limited time ends with a temporary banishment (17476).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn rulings_about_banishing_immunity_atk_and_control() {
+    let script = format!(
+        "ran = 0; bonus = false
+         local function own(card, code, value, more)
+             local e = Effect.CreateEffect(card); e:SetType({single}); e:SetCode(code); e:SetProperty({range})
+             e:SetRange({mz}); e:SetValue(value); if more then more(e) end; card:RegisterEffect(e)
+         end
+         own(c1, {leave}, {removed}, function(e) e:SetProperty(0) end)
+         own(c2, {immune}, function(e, te) return te:GetOwner() ~= c2 end)
+         own(c3, {update}, 300, function(e) e:SetCondition(function() return bonus end) end)
+         effect(c0, {ignition}, 0, {mz}, 9, function(e)
+             e:SetOperation(function(e)
+                 if Duel.Remove(c1, {up}, {effect}) == 0 and c1:IsLocation({removed}) then ran = ran | 1 end
+                 local function on(card, code, value)
+                     local n = Effect.CreateEffect(c0); n:SetType({single}); n:SetCode(code); n:SetValue(value)
+                     n:SetReset({reset}); card:RegisterEffect(n)
+                 end
+                 on(c2, {trigger}, 1); on(c2, {update}, 500)
+                 if c2:IsHasEffect({trigger}) and c2:GetAttack() == 0 then ran = ran | 2 end
+                 on(c3, {set}, 900); bonus = true
+                 if c3:GetAttack() == 1200 then ran = ran | 4 end
+                 on(c3, {set}, 600)
+                 if c3:GetAttack() == 600 then ran = ran | 8 end
+                 Duel.GetControl(c4, 1, {end_phase}, 1)
+                 if c4:IsControler(1) then ran = ran | 16 end
+                 Duel.Remove(c4, {up}, {effect} | {temporary}); Duel.ReturnToField(c4)
+                 Duel.AdjustInstantly(c4)
+             end)
+         end)
+         effect(c0, {ignition}, 0, {mz}, 8, function(e)
+             e:SetOperation(function() if c4:IsControler(0) then ran = ran | 32 end end)
+         end)",
+        single = c::EFFECT_TYPE_SINGLE,
+        range = crate::chain::eflag::SINGLE_RANGE,
+        mz = c::LOCATION_MZONE,
+        leave = c::EFFECT_LEAVE_FIELD_REDIRECT,
+        removed = c::LOCATION_REMOVED,
+        immune = c::EFFECT_IMMUNE_EFFECT,
+        update = c::EFFECT_UPDATE_ATTACK,
+        ignition = c::EFFECT_TYPE_IGNITION,
+        up = c::POS_FACEUP,
+        effect = c::REASON_EFFECT,
+        temporary = c::REASON_TEMPORARY,
+        reset = c::RESET_EVENT | 0x1fe_0000,
+        trigger = c::EFFECT_CANNOT_TRIGGER,
+        set = c::EFFECT_SET_ATTACK_FINAL,
+        end_phase = c::PHASE_END,
+    );
+    let cards: Vec<_> = (0..5).map(|i| (10 + i, Location::MZONE, i)).collect();
+    let (_, mut d) = original_run(&cards, &script, "", &[5, 0x1_0005]);
+    assert_eq!(ran(&mut d), 63, "{:?}", d.error());
 }

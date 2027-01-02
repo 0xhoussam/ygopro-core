@@ -2277,6 +2277,11 @@ impl Duel {
                         self.cards[id.0 as usize].status |= c::STATUS_SET_TURN as u32;
                         self.card_enable_field_effect(id, false);
                         self.cards[id.0 as usize].previous.location = 0;
+                        // Fork (md A93): no longer "Special Summoned from the GY / Deck / Extra Deck", though still
+                        // Special Summoned (Konami Q&A 23467, 16743)
+                        if self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
+                            self.cards[id.0 as usize].summon_location = 0;
+                        }
                         self.cards[id.0 as usize].spsummon_counter = [0; 2];
                         self.cards[id.0 as usize].spsummon_counter_rst = [0; 2];
                     }
@@ -2304,6 +2309,7 @@ impl Duel {
                             0,
                             0,
                         );
+                        self.core.summoning.md_set_back.push(id);
                         ssets.push(id);
                     }
                 }
@@ -2361,8 +2367,15 @@ impl Duel {
                 Flow::Next
             }
             ChangePosStep::Finish => {
-                self.core.selection.operated_set = targets.iter().map(|t| t.0).collect();
-                self.set_returns_i32(i32::try_from(targets.len()).unwrap_or(i32::MAX));
+                let mut operated: Vec<CardId> = targets.iter().map(|t| t.0).collect();
+                // Fork (md A93): a Trap Monster that is Set in the Spell & Trap Zone was not changed to face-down
+                // Defense Position (Konami Q&A 24145)
+                let set_back = std::mem::take(&mut self.core.summoning.md_set_back);
+                if self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
+                    operated.retain(|id| !set_back.contains(id));
+                }
+                self.set_returns_i32(i32::try_from(operated.len()).unwrap_or(i32::MAX));
+                self.core.selection.operated_set = operated;
                 Flow::Done
             }
         }

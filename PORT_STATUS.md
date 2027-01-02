@@ -114,12 +114,19 @@ is created, via the `emit!` macro, and at the end of `process`; `Card::stat_repo
 | `Duel.Readjust` called by an effect that answers `EVENT_ADJUST` checks the field again, as upstream; it was not looked at (md A88) | `an_adjust_effect_can_ask_for_another_check` |
 | An optional "if this card leaves the field" of a card that went to the hand is offered without the TCG's rule for hidden cards too (md A88) | `a_card_returned_to_the_hand_can_answer_that_it_left` |
 | A card's mark can be counted and taken back in the read-only run that looks for the first choice (md A88) | `a_flag_registered_before_the_choice_does_not_hide_it` |
-| "You can only control 1" of a monster (`Card.SetUniqueOnField` without a location, `DUEL_MD_CHAIN_EFFECT`) does not count one that is an Equip Card (md A89) | `a_unique_monster_as_an_equip_card_is_not_counted` |
+| "You can only control 1" of a monster counts one that is an Equip Card again, as upstream (Konami Q&A 13840 over md A89, md A93); `Card.SetUniqueOnField` with the Monster Zone as location does not | `a_unique_monster_as_an_equip_card_is_counted` |
 | Effects a card left behind for a phase ("return it during the Standby Phase", registered to the player) apply in the order they were made, not by the place of the card that made them (`DUEL_MD_CHAIN_EFFECT`, md A90) | `lingering_effects_of_a_phase_apply_in_the_order_they_were_made` |
 | `EFFECT_BATTLE_DESTROY_REDIRECT` of a monster (its own, or gained from a monster) does not apply when the same battle destroys that monster; one of another card does (`DUEL_MD_CHAIN_EFFECT`, md A90) | `a_monster_destroyed_in_the_same_battle_redirects_nothing` |
 | "No" to the special way to Tribute, in a Summon or Set that an effect lets the player make, goes back to the choice between the two (md A90) | `no_to_the_way_of_a_summon_by_an_effect_goes_back_to_its_choice` |
 | A forced quick effect of a Continuous Trap can also be used together with the card's activation (Lucky Chance, md A91) | `a_forced_quick_effect_is_used_together_with_the_activation_of_its_card` |
 | `Card.IsPreviousLocation(LOCATION_PZONE)` looks at the previous Pendulum Zone, as upstream | none |
+| `Duel.ClearOperationInfo` also clears the possible infos (24121); turned face-down, a monster forgets where it was Summoned from (23467, 16743); "also treated as" gives way to a change of the Attribute or Type (23483) (md A93) | `rulings_about_attribute_origin_and_copied_effects` |
+| The second discard to the hand limit opens no effect (24089, md A93) | `the_second_discard_to_the_hand_limit_opens_no_effect` |
+| `Duel.MdSummonsItself(effect)`: one trigger per chain and player that Summons its own card from the hand (24006, md A93) | `one_effect_of_a_chain_summons_its_own_card_from_the_hand` |
+| A second attack stops when the effect that allows it is negated before the Damage Step (11046, md A93) | `a_second_attack_needs_the_effect_that_allows_it` |
+| `SetChainLimitTillChainEnd` by a "when Summoned" effect during Chain Link 1 counts after the chain, in a later link not at all (8159, md A93) | `no_response_to_a_summon_by_an_effect_of_the_first_link` |
+| Banished because it leaves the field is not banished by the effect (23973), "cannot activate" counts for unaffected monsters (22769), own bonuses that did not apply yet come on top of a fixed ATK or DEF (19230), control for a limited time ends with a temporary banishment (17476) (md A93) | `rulings_about_banishing_immunity_atk_and_control` |
+| `Duel.NegateEffect` succeeds on a negated effect (12361), a Trap Monster Set by `Duel.ChangePosition` is not counted (24145), a card saved by a once-only protection replaces no other destruction (24071), the original ATK and DEF of a Trap Monster that left the field (16916) (md A93) | none yet |
 
 `EFFECT_UNSTOPPABLE_ATTACK` (code 404, a single effect) is now admitted by the effect-support gate (its consumers in battle were
 already ported). Upstream creates `MSG_MOVE` before the card changes place and fills it in afterwards; the port builds it

@@ -95,6 +95,8 @@ pub struct EffectData {
     pub node: bool,
     /// Fork extension (md): the value its entry of the player effect query shows (`Effect:MdShow`).
     pub shown: Option<(u8, u64)>,
+    /// Fork (md A93): for an effect that fixes ATK or DEF, the card's own changes that did not apply yet at that time.
+    pub(crate) md_not_yet: Vec<crate::ids::EffectId>,
 }
 
 impl EffectData {
@@ -141,6 +143,7 @@ impl EffectData {
             lua: ObjHandle::default(),
             node: false,
             shown: None,
+            md_not_yet: Vec::new(),
         }
     }
 }

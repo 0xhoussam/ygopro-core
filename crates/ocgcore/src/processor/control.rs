@@ -136,6 +136,10 @@ impl Duel {
                 e.reset_flag |= (c::RESET_SELF_TURN | c::RESET_OPPO_TURN) as u32;
             }
             e.reset_count = u16::from(reset_count);
+            // Fork (md A93): control for a limited time ends with a temporary banishment (Konami Q&A 17476)
+            if self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
+                e.reset_flag |= c::RESET_TEMP_REMOVE as u32;
+            }
         }
         self.effects.push(e);
         self.register_pushed_effect();

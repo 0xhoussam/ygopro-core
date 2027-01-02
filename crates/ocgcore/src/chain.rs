@@ -391,6 +391,15 @@ impl Duel {
         let handler = self
             .effect_get_handler(ch.triggering_effect)
             .expect("a chained effect has a handler");
+        // Fork (md A93): an effect that is negated already is negated all the same, so what follows is done
+        // (Konami Q&A 12361)
+        if ch.flag & CHAIN_DISABLE_EFFECT != 0
+            && self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+            && self.is_chain_disablable(ch.chain_count)
+            && self.card_is_affected_by(handler, self.core.reason_effect)
+        {
+            return true;
+        }
         if ch.flag & CHAIN_DISABLE_EFFECT != 0
             || !self.is_chain_disablable(ch.chain_count)
             || !self.card_is_affected_by(handler, self.core.reason_effect)
@@ -3633,6 +3642,8 @@ impl Duel {
                 self.core.selection.picked.clear();
                 self.core.selection.used.clear();
                 self.reset_chain();
+                let held = std::mem::take(&mut self.core.chains.chain_limit_held);
+                self.core.chains.chain_limit_p.extend(held);
                 self.release_reserved(true);
                 Flow::Next
             }

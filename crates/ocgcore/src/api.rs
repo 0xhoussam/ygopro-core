@@ -3636,6 +3636,10 @@ impl Duel {
     pub(crate) fn clear_operation_info(&mut self, chain_count: u32) {
         if let Some(i) = self.chain_index(chain_count) {
             self.chain_at_mut(i).opinfos.clear();
+            // Fork (md A93): an effect that becomes the one of another card tells nothing about what it does (Konami Q&A 24121)
+            if self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
+                self.chain_at_mut(i).possible_opinfos.clear();
+            }
         }
     }
 
@@ -6873,6 +6877,27 @@ impl Duel {
             player: self.core.reason_player,
         };
         if till_chain_end {
+            // Fork (md A93): "cannot be responded to when Summoned" of a Summon an effect does counts once the chain has
+            // ended, and not at all when a further chain link resolves after the Summon (Konami Q&A 8159)
+            let when_summoned = self.core.reason_effect.is_some_and(|e| {
+                let d = &self.effects[e.0 as usize];
+                u64::from(d.kind) & c::EFFECT_TYPE_CONTINUOUS != 0
+                    && [
+                        c::EVENT_SUMMON_SUCCESS,
+                        c::EVENT_FLIP_SUMMON_SUCCESS,
+                        c::EVENT_SPSUMMON_SUCCESS,
+                    ]
+                    .contains(&u64::from(d.code))
+            });
+            let links = self.core.chains.current_chain.len();
+            if when_summoned && links > 0 && self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
+                if links == 1 && self.core.chains.chain_solving {
+                    self.core.chains.chain_limit_held.push(limit);
+                } else {
+                    self.release_chain_limits(&[limit]);
+                }
+                return;
+            }
             self.core.chains.chain_limit_p.push(limit);
         } else {
             self.core.chains.chain_limit.push(limit);

@@ -544,6 +544,7 @@ impl Duel {
             DestroyStep::Begin => {
                 let mut extra: Vec<CardId> = Vec::new();
                 let mut indestructable_set: Vec<CardId> = Vec::new();
+                let mut saved_once: Vec<CardId> = Vec::new();
                 let mut indestructable_effects: Vec<EffectId> = Vec::new();
                 let mut substituted: Vec<CardId> = Vec::new();
                 let note = |set: &mut Vec<EffectId>, e: EffectId| {
@@ -634,6 +635,7 @@ impl Duel {
                             }
                         }
                         if !is_destructable {
+                            saved_once.push(pcard);
                             indestructable_set.push(pcard);
                             continue;
                         }
@@ -663,6 +665,12 @@ impl Duel {
                 targets.retain(|k| !substituted.contains(k));
                 for &pcard in &indestructable_set {
                     self.restore_temp_reason(pcard);
+                    // Fork (md A93): "not destroyed once" still is one of the cards that would be destroyed, which
+                    // cannot replace the destruction of another (Konami Q&A 24071)
+                    if saved_once.contains(&pcard) && self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
+                        self.core.chains.destroy_canceled.push(pcard);
+                        continue;
+                    }
                     self.cards[pcard.0 as usize].status &= !(c::STATUS_DESTROY_CONFIRMED as u32);
                 }
                 targets.retain(|k| !indestructable_set.contains(k));

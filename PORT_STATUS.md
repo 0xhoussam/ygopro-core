@@ -130,11 +130,12 @@ is created, via the `emit!` macro, and at the end of `process`; `Card::stat_repo
 | A monster Summoned again from the Extra Deck by an effect has no materials of its earlier Summon (8049, md A94) | `materials_of_an_earlier_summon_are_forgotten_in_the_extra_deck` |
 | "Cannot be targeted" counts for an unaffected monster (10683, 14906, 9321), a race or attribute given with the Summon gives way to continuous changes from before (23446), an own ATK or DEF gain that a negation ends is over at once on a negated monster (24053) (md A94) | `rulings_about_targeting_races_and_gains_of_negated_monsters` |
 | A monster whose own text makes it unaffected is negated by a continuous effect from before (14636, md A94) | `a_continuous_negation_from_before_beats_the_own_protection` |
-| "The battle damage becomes N" holds against "all damage is halved" (21199), a card "Prohibition" names is not equipped from the Deck (23805) (md A94) | none yet |
+| "The battle damage becomes N" holds against "all damage is halved" (21199, md A94), reflected battle damage is not inflicted back (12398, md A95) | `rulings_about_battle_damage` |
+| A card "Prohibition" names is not equipped from the Deck (23805, md A94) | none yet |
 | While a Flip Summon can be negated the monster counts as face-up on the field; `Duel.NegateSummon` returns how many Summons it negated, none once the monster is gone or face-down (24013, md A94) | `a_monster_being_flip_summoned_can_be_targeted` |
 | `Duel.MdAttacksPastMonsters()`: a direct attack past monsters stays one when they leave in the Damage Step (12442, md A94) | none yet |
 | The monster a card was equipped to is known while "leaves the field" is looked at; "no damage of N or less" (`EFFECT_FLAG_DELAY`) is asked after the effects that double or halve (16346) (md A95) | `rulings_about_a_lost_equip_target_and_doubled_damage` |
-| A face-down monster is no Synchro Material where an effect names it (10960), reflected battle damage is not inflicted back (12398) (md A95) | none yet |
+| A face-down monster is no Synchro Material where an effect names it (10960, md A95) | none yet |
 | "When this card leaves the field" of a monster used as an Equip Spell is the effect of a Spell (16312, md A95) | `a_monster_equipped_as_a_spell_leaves_as_a_spell` |
 
 `EFFECT_UNSTOPPABLE_ATTACK` (code 404, a single effect) is now admitted by the effect-support gate (its consumers in battle were

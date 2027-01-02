@@ -4473,3 +4473,92 @@ fn a_monster_equipped_as_a_spell_leaves_as_a_spell() {
     let (_, mut d) = original_run(&cards, &script, "", &[5]);
     assert_eq!(ran(&mut d), 1, "{:?}", d.error());
 }
+
+/// Battle damage that "becomes N" holds against "all damage is halved" (Konami Q&A 21199, md A94), and damage taken in
+/// place of the other player is not inflicted back by "the opponent also takes it" (Konami Q&A 12398, md A95).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn rulings_about_battle_damage() {
+    let halved = "on_player(1, CHANGE, function(e, re, val) return val // 2 end)";
+    let fixed = "on_card(CHANGE_BATTLE, 300); ";
+    let reflected = "on_player(1, REFLECT, 1); on_card(ALSO, 1)";
+    for (setup, want) in [
+        ("", [8000, 7000]),
+        (halved, [8000, 7500]),
+        (&*format!("{fixed}{halved}"), [8000, 7700]),
+        (reflected, [7000, 8000]),
+    ] {
+        let card = |owner, code, location, sequence, position| NewCard {
+            team: owner,
+            duelist: 0,
+            controller: owner,
+            code,
+            location,
+            sequence,
+            position,
+        };
+        let (one, two) = (Player::One, Player::Two);
+        let mut b = Duel::builder(Data)
+            .seed([1, 2, 3, 4])
+            .flags(c::DUEL_MD_CHAIN_EFFECT | c::DUEL_ATTACK_FIRST_TURN)
+            .card(card(one, 1, Location::MZONE, 0, Position::FACEUP_ATTACK));
+        for (player, s) in (0..8).flat_map(|s| [(one, s), (two, s)]) {
+            b = b.card(card(
+                player,
+                3,
+                Location::DECK,
+                s,
+                Position::FACEDOWN_DEFENSE,
+            ));
+        }
+        let mut d = b.build().unwrap();
+        let h = d.cards[0].lua.clone();
+        d.lua_mut().set_global_object("c0", &h);
+        let script = format!(
+            "local CHANGE, CHANGE_BATTLE, REFLECT, ALSO = {change}, {battle}, {reflect}, {also}
+             local function on_card(code, value)
+                 local e = Effect.CreateEffect(c0); e:SetType({single}); e:SetCode(code); e:SetValue(value)
+                 c0:RegisterEffect(e)
+             end
+             local function on_player(player, code, value)
+                 local e = Effect.CreateEffect(c0); e:SetType({field}); e:SetCode(code); e:SetProperty(0x800)
+                 e:SetTargetRange(1, 0); e:SetValue(value); Duel.RegisterEffect(e, player)
+             end
+             on_card({attack}, 1000)
+             {setup}",
+            change = c::EFFECT_CHANGE_DAMAGE,
+            battle = c::EFFECT_CHANGE_BATTLE_DAMAGE,
+            reflect = c::EFFECT_REFLECT_BATTLE_DAMAGE,
+            also = c::EFFECT_ALSO_BATTLE_DAMAGE,
+            single = c::EFFECT_TYPE_SINGLE,
+            field = c::EFFECT_TYPE_FIELD,
+            attack = c::EFFECT_UPDATE_ATTACK,
+        );
+        assert!(d.load_script("=t", script.as_bytes()), "{:?}", d.error());
+        d.start();
+        for _ in 0..300 {
+            let status = d.process();
+            let frames = d.take_messages();
+            let last = crate::wire::frames(&frames)
+                .unwrap()
+                .last()
+                .map(|f| f.to_vec())
+                .unwrap_or_default();
+            if status == crate::Status::Awaiting {
+                let answer: i32 = match u64::from(last[0]) {
+                    c::MSG_SELECT_IDLECMD => 6,
+                    c::MSG_SELECT_BATTLECMD if last[6..10] != [0; 4] => 1,
+                    c::MSG_SELECT_BATTLECMD => break,
+                    _ => -1,
+                };
+                d.respond(&answer.to_le_bytes());
+            }
+        }
+        assert_eq!(d.error(), None);
+        let lp = [0, 1].map(|p: usize| d.field.players[p].lp);
+        assert_eq!(lp, want, "{setup}");
+    }
+}

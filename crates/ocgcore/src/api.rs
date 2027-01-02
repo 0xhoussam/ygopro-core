@@ -3377,6 +3377,9 @@ impl Duel {
     pub(crate) fn majestic_source_effects(&mut self, card: CardId) -> Vec<crate::ids::EffectId> {
         const FLAG_INITIAL: u32 = 0x1;
         const FLAG2_MAJESTIC_MUST_COPY: u32 = 0x8000_0000;
+        let md = self
+            .field
+            .is_flag(crate::types::constants::DUEL_MD_CHAIN_EFFECT);
         let k = &self.cards[card.0 as usize];
         k.effects
             .single
@@ -3386,7 +3389,10 @@ impl Duel {
             .map(|&(_, e)| e)
             .filter(|&e| {
                 let d = &self.effects[e.0 as usize];
-                (u64::from(d.kind) & 0x7c != 0 || d.flag[1] & FLAG2_MAJESTIC_MUST_COPY != 0)
+                // Fork (md A100): only what is activated, not the continuous effects (Konami Q&A 10002)
+                let activated = u64::from(d.kind) & 0x7c != 0
+                    && (!md || u64::from(d.kind) & crate::types::constants::EFFECT_TYPE_CONTINUOUS == 0);
+                (activated || d.flag[1] & FLAG2_MAJESTIC_MUST_COPY != 0)
                     && d.flag[0] & FLAG_INITIAL != 0
             })
             .collect()

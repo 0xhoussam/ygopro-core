@@ -63,6 +63,18 @@ impl Duel {
         {
             return false;
         }
+        // md A84: a card back in the Deck, or face-down in the Extra Deck, activates nothing of what
+        // happened to it, except an effect about returning there.
+        if kind & c::EFFECT_TYPE_SINGLE != 0
+            && kind & (c::EFFECT_TYPE_TRIGGER_O | c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_FLIP)
+                != 0
+            && u64::from(k.location) & (c::LOCATION_DECK | c::LOCATION_EXTRA) != 0
+            && k.position & c::POS_FACEUP as u32 == 0
+            && u64::from(evt.event_code) != c::EVENT_TO_DECK
+            && u64::from(evt.event_code) < c::EVENT_CUSTOM
+        {
+            return false;
+        }
         if !self.effect_in_symbolic_mzone_range(e, handler) {
             return false;
         }

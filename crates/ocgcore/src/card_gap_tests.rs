@@ -3257,3 +3257,34 @@ fn a_monster_that_is_not_there_is_nil_for_a_value() {
     let (_, mut d) = original_run(&[(11, Location::MZONE, 0)], &script, "", &[5]);
     assert_eq!(d.script_global_integer("seen").unwrap(), 1);
 }
+
+/// "If this card leaves the field": not from the Deck, but from the GY or the hand; "returned to the Deck" does (md A84).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_card_back_in_the_deck_does_not_trigger() {
+    for (to, code, want) in [
+        ("Duel.SendtoGrave(c0", c::EVENT_LEAVE_FIELD, 1),
+        ("Duel.SendtoHand(c0,nil", c::EVENT_LEAVE_FIELD, 1),
+        ("Duel.SendtoDeck(c0,nil,0", c::EVENT_LEAVE_FIELD, 0),
+        ("Duel.SendtoDeck(c0,nil,0", c::EVENT_TO_DECK, 1),
+    ] {
+        let script = format!(
+            "ran=0
+             effect(c0,{},0,{},9,function(e)
+                 e:SetOperation(function(e,tp) {to},{}) end)
+             end)
+             effect(c0,{},{code},0,8,function(e)
+                 e:SetOperation(function(e,tp) ran=1 end)
+             end)",
+            c::EFFECT_TYPE_IGNITION,
+            c::LOCATION_MZONE,
+            c::REASON_EFFECT,
+            c::EFFECT_TYPE_SINGLE | c::EFFECT_TYPE_TRIGGER_F,
+        );
+        let (_, mut d) = original_run(&[(11, Location::MZONE, 0)], &script, "", &[5]);
+        assert_eq!(ran(&mut d), want, "{to} {code}: {:?}", d.error());
+    }
+}

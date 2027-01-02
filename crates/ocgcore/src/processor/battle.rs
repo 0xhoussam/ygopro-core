@@ -245,6 +245,14 @@ impl Duel {
                             }
                             *playerid = 1 - *playerid;
                         }
+                        // md A86: the card that was there alone stays, also when the newcomer got the name only on the field
+                        let alone = self.cards[unique_card.0 as usize].unique_fieldid;
+                        if let Some(&first) = select
+                            .iter()
+                            .find(|&&x| self.cards[x.0 as usize].fieldid == alone)
+                        {
+                            select = vec![first];
+                        }
                         self.core.selection.select_cards.clone_from(&select);
                         if let [only] = select.as_slice() {
                             self.return_cards.list = vec![*only];
@@ -1512,6 +1520,7 @@ impl Duel {
     fn attack_lost(&mut self, forced_attack: bool) -> Flow {
         self.core.battle.chain_attack = false;
         self.reset_phase(c::PHASE_DAMAGE as u32);
+        self.reset_phase(c::PHASE_DAMAGE_CAL as u32); // md A86
         self.adjust_all();
         if forced_attack {
             self.set_returns_i32(2);
@@ -2219,6 +2228,8 @@ impl Duel {
                 }
                 self.core.battle.chain_attack = false;
                 self.reset_phase(c::PHASE_DAMAGE as u32);
+                // md A86: what lasts for "that battle" ends with a canceled attack
+                self.reset_phase(c::PHASE_DAMAGE_CAL as u32);
                 self.adjust_all();
                 if forced_attack {
                     self.set_returns_i32(2);

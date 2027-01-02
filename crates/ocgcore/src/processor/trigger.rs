@@ -156,11 +156,21 @@ impl Duel {
         if self.field.is_flag(c::DUEL_TRIGGER_ONLY_IN_LOCATION) {
             return self.has_relation(handler, ch);
         }
-        // Fork (md A78): an effect about the Summon of its own monster activates in the Monster Zone.
+        // Fork (md A78): an effect about the Summon of its own monster activates in the Monster Zone, and
+        // (md A86) one about the card being sent somewhere activates where it was sent: not when the card moved on
+        // (Konami Q&A 23264).
         if kind & c::EFFECT_TYPE_SINGLE != 0
             && matches!(
                 code,
-                c::EVENT_SUMMON_SUCCESS | c::EVENT_SPSUMMON_SUCCESS | c::EVENT_FLIP_SUMMON_SUCCESS
+                c::EVENT_SUMMON_SUCCESS
+                    | c::EVENT_SPSUMMON_SUCCESS
+                    | c::EVENT_FLIP_SUMMON_SUCCESS
+                    | c::EVENT_TO_GRAVE
+                    | c::EVENT_DISCARD
+                    | c::EVENT_REMOVE
+                    | c::EVENT_TO_HAND
+                    | c::EVENT_DESTROYED
+                    | c::EVENT_LEAVE_FIELD
             )
             && self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
             && !self.has_relation(handler, ch)

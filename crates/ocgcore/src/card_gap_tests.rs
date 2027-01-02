@@ -2849,6 +2849,46 @@ fn a_trigger_about_a_flipped_attack_target_waits_for_the_damage() {
     assert!(log.contains(&c::MSG_BATTLE), "{log:?}");
 }
 
+/// An effect about being sent to the GY is not activated once the card has left the GY (md A86).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn an_effect_about_being_sent_to_the_gy_needs_the_card_there() {
+    for (flags, after, want) in [
+        (0, "", 1),
+        (c::DUEL_MD_CHAIN_EFFECT, "", 1),
+        (
+            c::DUEL_MD_CHAIN_EFFECT,
+            "Duel.SpecialSummon(c0, 0, 0, 0, true, true, 1)",
+            0,
+        ),
+        (0, "Duel.SpecialSummon(c0, 0, 0, 0, true, true, 1)", 1),
+    ] {
+        let script = format!(
+            "local a = effect({}, {}); a:SetProperty(0x10000); a:SetOperation(count); c0:RegisterEffect(a)
+             local b = Effect.CreateEffect(c1); b:SetType({}); b:SetRange({})
+             b:SetOperation(function() Duel.SendtoGrave(c0, 0x40); {after} end)
+             c1:RegisterEffect(b)",
+            SINGLE | c::EFFECT_TYPE_TRIGGER_F,
+            c::EVENT_TO_GRAVE,
+            c::EFFECT_TYPE_IGNITION,
+            c::LOCATION_MZONE,
+        );
+        let mut d = play_with(
+            flags,
+            1,
+            Location::HAND,
+            Position::FACEDOWN_DEFENSE,
+            &script,
+            &[5],
+            0,
+        );
+        assert_eq!(ran(&mut d), want, "{flags:#x} {after}");
+    }
+}
+
 /// An effect about the Summon of its own monster is not activated once the monster has left the field (md A78).
 #[test]
 #[cfg_attr(
@@ -2954,6 +2994,89 @@ fn an_effect_can_replay_an_attack() {
     }
     assert_eq!(log.last(), Some(&c::MSG_SELECT_YESNO), "{:?}", d.error());
     assert!(!log.contains(&c::MSG_BATTLE), "{log:?}");
+}
+
+/// What lasts until the end of a battle's damage calculation ends with an attack that is stopped (md A86).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_stopped_attack_ends_what_lasts_for_that_battle() {
+    let card = |owner, code, location, sequence, position| NewCard {
+        team: owner,
+        duelist: 0,
+        controller: owner,
+        code,
+        location,
+        sequence,
+        position,
+    };
+    let (one, two) = (Player::One, Player::Two);
+    let mut b = Duel::builder(Data)
+        .seed([1, 2, 3, 4])
+        .flags(c::DUEL_MD_CHAIN_EFFECT | c::DUEL_ATTACK_FIRST_TURN)
+        .card(card(one, 1, Location::MZONE, 0, Position::FACEUP_ATTACK))
+        .card(card(two, 2, Location::MZONE, 0, Position::FACEUP_ATTACK))
+        .card(card(two, 5, Location::GRAVE, 0, Position::FACEUP_ATTACK));
+    for (player, s) in (0..8).flat_map(|s| [(one, s), (two, s)]) {
+        b = b.card(card(
+            player,
+            3,
+            Location::DECK,
+            s,
+            Position::FACEDOWN_DEFENSE,
+        ));
+    }
+    let mut d = b.build().unwrap();
+    let h = d.cards[2].lua.clone();
+    d.lua_mut().set_global_object("c2", &h);
+    let script = format!(
+        "local e = Effect.CreateEffect(c2); e:SetType({}); e:SetCode({}); e:SetRange({})
+         e:SetOperation(function()
+           local a = Effect.CreateEffect(c2); a:SetType({}); a:SetCode({}); a:SetProperty({})
+           a:SetTargetRange(0, 1); a:SetReset({}); Duel.RegisterEffect(a, 1)
+           before = Duel.IsPlayerAffectedByEffect(0, {}) ~= nil
+           Duel.NegateAttack() end)
+         c2:RegisterEffect(e)
+         function after() ran = before and Duel.IsPlayerAffectedByEffect(0, {}) == nil and 1 or 0 end",
+        c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_TRIGGER_F,
+        c::EVENT_ATTACK_ANNOUNCE,
+        c::LOCATION_GRAVE,
+        c::EFFECT_TYPE_FIELD,
+        c::EFFECT_AVOID_BATTLE_DAMAGE,
+        0x800,
+        c::RESET_PHASE | c::PHASE_DAMAGE_CAL,
+        c::EFFECT_AVOID_BATTLE_DAMAGE,
+        c::EFFECT_AVOID_BATTLE_DAMAGE,
+    );
+    assert!(d.load_script("=t", script.as_bytes()), "{:?}", d.error());
+    d.start();
+    let mut log = Vec::new();
+    for _ in 0..200 {
+        let status = d.process();
+        let mut last = 0;
+        for f in crate::wire::frames(&d.take_messages()).unwrap() {
+            last = u64::from(f[0]);
+            log.push(last);
+        }
+        if status == crate::Status::Awaiting {
+            let answer: i32 = match last {
+                c::MSG_SELECT_BATTLECMD if log.contains(&c::MSG_ATTACK) => break,
+                c::MSG_SELECT_CARD => {
+                    d.respond(&[0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+                    continue;
+                }
+                c::MSG_SELECT_IDLECMD => 6,
+                c::MSG_SELECT_BATTLECMD => 1,
+                _ => -1,
+            };
+            d.respond(&answer.to_le_bytes());
+        }
+    }
+    assert!(!log.contains(&c::MSG_BATTLE), "{log:?}");
+    assert!(d.load_script("=after", b"after()"), "{:?}", d.error());
+    assert_eq!(ran(&mut d), 1, "{:?}", d.error());
 }
 
 /// A quick effect may be keyed to `EVENT_BATTLE_CONFIRM` (G Golem Dignified Trilithon).
@@ -3204,6 +3327,36 @@ fn a_second_copy_of_a_unique_monster_cannot_be_special_summoned() {
         let mut d = play(2, Location::HAND, down, &script, &[], 0);
         assert_eq!(ran(&mut d), want);
     }
+}
+
+/// The copy that was there first stays when the newcomer gets the name only on the field (Amazoness Baby Tiger, md A86).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_newcomer_that_takes_the_name_of_a_unique_monster_is_destroyed() {
+    let script = format!(
+        "named = false
+         function same(c) return c == c1 or named end
+         c1:SetUniqueOnField(1, 0, same, 4)
+         local e = Effect.CreateEffect(c1); e:SetType({0}); e:SetCode({1}); e:SetRange({2})
+         e:SetOperation(function()
+             if not named and Duel.SpecialSummon(c0, 0, 0, 0, true, true, {3}) == 1 then named = true end
+         end)
+         c1:RegisterEffect(e)
+         local f = Effect.CreateEffect(c1); f:SetType({0}); f:SetCode({4}); f:SetRange({2})
+         f:SetOperation(function(_, _, eg) if eg:IsContains(c0) then count() else count() count() end end)
+         c1:RegisterEffect(f)",
+        c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_CONTINUOUS,
+        c::EVENT_PHASE_START | c::PHASE_MAIN1,
+        c::LOCATION_MZONE,
+        c::POS_FACEUP_ATTACK,
+        c::EVENT_LEAVE_FIELD,
+    );
+    let down = Position::FACEDOWN_DEFENSE;
+    let mut d = play(2, Location::HAND, down, &script, &[], 0);
+    assert_eq!(ran(&mut d), 1, "{:?}", d.error());
 }
 
 /// A Token banished "until" some time is gone: it does not return to the field (md A79).

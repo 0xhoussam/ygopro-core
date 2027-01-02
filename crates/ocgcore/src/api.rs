@@ -1979,7 +1979,9 @@ impl Duel {
             return true;
         }
         for e in self.card_filter_effect(card, c::EFFECT_NONTUNER as u32, false) {
-            if self.effects[e.0 as usize].value == 0 || self.effect_get_value_of_card(e, scard, &[]) != 0 {
+            if self.effects[e.0 as usize].value == 0
+                || self.effect_get_value_of_card(e, scard, &[]) != 0
+            {
                 return true;
             }
         }

@@ -274,6 +274,24 @@ impl Duel {
             if blocked() {
                 return false;
             }
+            // Fork (md A98): what a monster's own continuous effects do to itself ends as it is destroyed by battle, not only as it
+            // leaves the field (Konami Q&A 15013 and 16025). Its type and name are no effects.
+            if single_range
+                && own_handler
+                && !cannot_disable
+                && has(hc, c::STATUS_BATTLE_DESTROYED)
+                && ![
+                    c::EFFECT_ADD_TYPE,
+                    c::EFFECT_REMOVE_TYPE,
+                    c::EFFECT_CHANGE_TYPE,
+                    c::EFFECT_ADD_CODE,
+                    c::EFFECT_CHANGE_CODE,
+                ]
+                .contains(&code64)
+                && self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+            {
+                return false;
+            }
         }
         if kind & t(c::EFFECT_TYPE_EQUIP) != 0 {
             if hc.controller.is_none() || blocked() {

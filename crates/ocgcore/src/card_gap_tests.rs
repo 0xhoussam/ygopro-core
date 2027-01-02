@@ -5934,3 +5934,92 @@ fn what_a_destruction_frees_or_ends_counts_for_it() {
         );
     }
 }
+
+/// Of two monsters that negate each other the one that came to the other side last is negated (Konami Q&A 9049).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn the_older_of_two_negations_goes_on() {
+    for moved in [1, 2] {
+        let script = format!(
+            "for _, c in ipairs({{c1, c2}}) do
+                 local n = Effect.CreateEffect(c); n:SetType({field}); n:SetCode({disable}); n:SetRange({mz})
+                 n:SetTargetRange(0, {mz}); c:RegisterEffect(n)
+             end
+             effect(c0, {ignition}, 0, {mz}, 1, function(e)
+                 e:SetCountLimit(1); e:SetOperation(function()
+                     Duel.GetControl(c{moved}, 1)
+                 end)
+             end)",
+            field = c::EFFECT_TYPE_FIELD,
+            disable = c::EFFECT_DISABLE,
+            ignition = c::EFFECT_TYPE_IGNITION,
+            mz = c::LOCATION_MZONE,
+        );
+        let cards: Vec<_> = (0..3).map(|i| (10 + i, Location::MZONE, i)).collect();
+        let (log, d) = original_run(&cards, &script, "", &[5]);
+        let negated: Vec<usize> = (0..3)
+            .filter(|&i| u64::from(d.cards[i].status) & c::STATUS_DISABLED != 0)
+            .collect();
+        assert_eq!(negated, [moved], "{:?} {log:?}", d.error());
+    }
+}
+
+/// A protection for monsters with a name does not save one that has the name by its own effect from a negation that was there
+/// first (Konami Q&A 21071).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_name_by_the_own_effect_gives_no_protection_from_an_older_negation() {
+    for (code, want) in [(IMMUNE, 1 | 4), (11, 2 | 4)] {
+        let script = format!(
+            "ran = 0
+             local function negate()
+                 local n = Effect.CreateEffect(c0); n:SetType({field}); n:SetCode({disable})
+                 n:SetTargetRange({mz}, 0); n:SetTarget(function(e, c) return c == c1 end); Duel.RegisterEffect(n, 0)
+                 return n
+             end
+             local p = Effect.CreateEffect(c2); p:SetType({field}); p:SetCode({immune}); p:SetRange({mz})
+             p:SetTargetRange({mz}, 0); p:SetTarget(function(e, c) return c:IsCode(777) or c:IsOriginalCode(11) end)
+             p:SetValue(function(e, te) return te:GetOwner() == c0 end); c2:RegisterEffect(p)
+             effect(c0, {ignition}, 0, {mz}, 9, function(e)
+                 e:SetCountLimit(1); e:SetOperation(function()
+                     local n = negate()
+                     Duel.SpecialSummon(c1, 0, 0, 0, true, true, {attack}, 4); Duel.AdjustInstantly(c1)
+                     negate():Reset(); Duel.AdjustInstantly(c1) -- judged once more
+                     ran = ran | (c1:IsDisabled() and 1 or 2)
+                     n:Reset(); Duel.AdjustInstantly(c1); negate(); Duel.AdjustInstantly(c1)
+                     if not c1:IsDisabled() then ran = ran | 4 end
+                 end)
+             end)",
+            field = c::EFFECT_TYPE_FIELD,
+            disable = c::EFFECT_DISABLE,
+            immune = c::EFFECT_IMMUNE_EFFECT,
+            ignition = c::EFFECT_TYPE_IGNITION,
+            attack = c::POS_FACEUP_ATTACK,
+            mz = c::LOCATION_MZONE,
+        );
+        let own = format!(
+            "c{IMMUNE} = c{IMMUNE} or {{}}
+             function c{IMMUNE}.initial_effect(c)
+                 local e = Effect.CreateEffect(c); e:SetType({single}); e:SetCode({change}); e:SetProperty({range})
+                 e:SetRange({mz}); e:SetValue(777); c:RegisterEffect(e)
+             end",
+            single = c::EFFECT_TYPE_SINGLE,
+            change = c::EFFECT_CHANGE_CODE,
+            range = crate::chain::eflag::SINGLE_RANGE,
+            mz = c::LOCATION_MZONE,
+        );
+        let cards = [
+            (10, Location::MZONE, 0),
+            (code, Location::GRAVE, 0),
+            (12, Location::MZONE, 1),
+        ];
+        let (log, mut d) = original_run(&cards, &script, &own, &[5]);
+        assert_eq!(ran(&mut d), want, "{code}: {:?} {log:?}", d.error());
+    }
+}

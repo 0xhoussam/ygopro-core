@@ -171,6 +171,7 @@ is created, via the `emit!` macro, and at the end of `process`; `Card::stat_repo
 | A victory comes before the other waiting continuous effects (11350, `FLAG2_MD_FIRST`, md A102) | `a_victory_comes_before_the_other_waiting_effects` |
 | A card that may be placed in the Spell & Trap Zone takes a zone freed by the same destruction (23404); a card destroyed "and banished" is banished in spite of its own "cannot be banished" (13944, md A103) | `what_a_destruction_frees_or_ends_counts_for_it` |
 | A "banish it when it leaves the field" gained from another card does not apply (15900); `Duel.MdMonstersBefore` and zone counts without the materials, for Kaiser Colosseum (24056, 24035, md A103) | no test of its own: checked in the game |
+| Of two cards that negate each other the one whose negation is older goes on, also after a change of control (9049, md A104); a name by the own effect gives no protection from an older negation (21071, already right) | `the_older_of_two_negations_goes_on`, `a_name_by_the_own_effect_gives_no_protection_from_an_older_negation` |
 | "Macro Cosmos" or "Banisher of the Light" leaving together with other cards banishes none of them (14592, 22222, 6175): already so upstream | `a_banisher_that_leaves_together_banishes_nothing` |
 
 `EFFECT_UNSTOPPABLE_ATTACK` (code 404, a single effect) is now admitted by the effect-support gate (its consumers in battle were

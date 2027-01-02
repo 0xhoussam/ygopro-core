@@ -1176,6 +1176,30 @@ impl Duel {
         out
     }
 
+    /// Fork (md A104): of cards that negate each other the one whose negation is newer is judged first, so the older one goes on
+    /// (Konami Q&A 9049).
+    fn newest_negations_first(&mut self) {
+        if !self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
+            return;
+        }
+        let code = c::EFFECT_DISABLE as u32;
+        let mut sources: Vec<(u32, CardId)> = Vec::new();
+        for &card in &self.field.effects.disable_check_set {
+            let own = self.cards[card.0 as usize].effects.field.range(code);
+            if let Some(id) = own.iter().map(|e| self.effects[e.0 as usize].id).max() {
+                // a change of control gives the card a new field id, its effects keep theirs
+                sources.push((id.max(self.cards[card.0 as usize].fieldid), card));
+            }
+        }
+        if sources.len() < 2 {
+            return;
+        }
+        sources.sort_unstable_by_key(|&(id, _)| std::cmp::Reverse(id));
+        for (_, card) in sources {
+            self.judge_negation(card);
+        }
+    }
+
     /// Upstream: `field::update_disable_check_list(effect)`.
     pub(crate) fn update_disable_check_list(&mut self, e: EffectId) {
         for k in self.filter_affected_cards(e) {
@@ -1208,15 +1232,32 @@ impl Duel {
         }
     }
 
+    /// Whether the effects of `card` are negated now; marks a change.
+    fn judge_negation(&mut self, card: CardId) {
+        let (to_enable, to_disable) = (st(c::STATUS_TO_ENABLE), st(c::STATUS_TO_DISABLE));
+        let (negated, enabled) = (
+            st(c::STATUS_DISABLED) | st(c::STATUS_FORBIDDEN),
+            st(c::STATUS_EFFECT_ENABLED),
+        );
+        if self.cards[card.0 as usize].status & (to_enable | to_disable) == 0 {
+            let pre = self.cards[card.0 as usize].status & negated;
+            self.card_refresh_disable_status(card);
+            let new = self.cards[card.0 as usize].status & negated;
+            if pre != new && self.cards[card.0 as usize].status & enabled != 0 {
+                self.card_filter_disable_related_cards(card);
+                self.cards[card.0 as usize].status |= if pre != 0 { to_enable } else { to_disable };
+            }
+        }
+    }
+
     /// Upstream: `field::adjust_disable_check_list`.
     pub(crate) fn adjust_disable_check_list(&mut self) {
-        let (to_enable, to_disable, disabled, forbidden, enabled) = (
+        let (to_enable, to_disable, disabled) = (
             st(c::STATUS_TO_ENABLE),
             st(c::STATUS_TO_DISABLE),
             st(c::STATUS_DISABLED),
-            st(c::STATUS_FORBIDDEN),
-            st(c::STATUS_EFFECT_ENABLED),
         );
+        self.newest_negations_first();
         // upstream iterates the live ordered set: cards inserted during the loop with a greater key are visited too
         let mut last: Option<CardId> = None;
         loop {
@@ -1232,16 +1273,7 @@ impl Duel {
             };
             let Some(card) = next else { break };
             last = Some(card);
-            if self.cards[card.0 as usize].status & (to_enable | to_disable) == 0 {
-                let pre = self.cards[card.0 as usize].status & (disabled | forbidden);
-                self.card_refresh_disable_status(card);
-                let new = self.cards[card.0 as usize].status & (disabled | forbidden);
-                if pre != new && self.cards[card.0 as usize].status & enabled != 0 {
-                    self.card_filter_disable_related_cards(card);
-                    self.cards[card.0 as usize].status |=
-                        if pre != 0 { to_enable } else { to_disable };
-                }
-            }
+            self.judge_negation(card);
             let status = self.cards[card.0 as usize].status;
             if status & disabled != 0 && status & to_disable != 0 && status & to_enable == 0 {
                 self.card_reset(

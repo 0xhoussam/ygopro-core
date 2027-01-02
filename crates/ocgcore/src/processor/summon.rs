@@ -965,8 +965,7 @@ impl Duel {
                 }
                 if proc_effect.is_none() {
                     if self.summon_way_declined() {
-                        self.core.summoning.summon_depth -= 1;
-                        return Flow::Done;
+                        return self.summon_declined();
                     }
                     let choice = usize::try_from(self.returns_i32()).unwrap_or(usize::MAX);
                     *proc_effect = *self
@@ -1568,7 +1567,7 @@ impl Duel {
                     self.card_filter_effect(target, c::EFFECT_EXTRA_SET_COUNT as u32, true);
                 if proc_effect.is_none() {
                     if self.summon_way_declined() {
-                        return Flow::Done;
+                        return self.set_declined();
                     }
                     let choice = usize::try_from(self.returns_i32()).unwrap_or(usize::MAX);
                     *proc_effect = *self

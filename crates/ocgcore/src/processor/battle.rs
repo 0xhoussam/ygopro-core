@@ -720,6 +720,21 @@ impl Duel {
         }
     }
 
+    /// Fork (md A90): whether `redirect`, which sends what `monster` destroys by battle elsewhere, is an effect of that
+    /// monster (its own, or gained from a monster it was Summoned with) and the same battle destroys the monster too:
+    /// then it does not apply (Konami's notes on "Lesser Fiend" and "Dinomist Ankylos", Q&A 21940). What another card
+    /// does still applies (Q&A 19863).
+    fn ends_with_its_monster(&self, redirect: crate::ids::EffectId, monster: CardId) -> bool {
+        let effect = &self.effects[redirect.0 as usize];
+        let of_a_monster = effect.owner.is_some_and(|o| {
+            o == monster || self.cards[o.0 as usize].data.card_type & c::TYPE_MONSTER as u32 != 0
+        });
+        self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+            && effect.handler == Some(monster)
+            && of_a_monster
+            && self.cards[monster.0 as usize].status & c::STATUS_BATTLE_RESULT as u32 != 0
+    }
+
     /// Upstream: `Adjust` step 14, "attack cancel".
     fn adjust_attack_cancel(&mut self) {
         let Some(attacker) = self.core.battle.attacker else {
@@ -2660,7 +2675,7 @@ impl Duel {
                             != 0;
                         if let Some(redirect) = self
                             .card_is_affected_by_effect(o, c::EFFECT_BATTLE_DESTROY_REDIRECT as u32)
-                            .filter(|_| monster)
+                            .filter(|&e| monster && !self.ends_with_its_monster(e, o))
                         {
                             let dest = self.effect_get_value(redirect, Some(id), &[]) as u32;
                             let card = &mut self.cards[id.0 as usize];

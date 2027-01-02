@@ -3676,3 +3676,153 @@ fn a_unique_monster_as_an_equip_card_is_not_counted() {
     let (_, mut d) = original_run(&cards, &script, "", &[5]);
     assert_eq!(ran(&mut d), 3, "{:?}", d.error());
 }
+
+/// What "return it during the Standby Phase" left behind applies in the order it was made, not by the place of the card
+/// that made it (md A90).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn lingering_effects_of_a_phase_apply_in_the_order_they_were_made() {
+    let script = format!(
+        "seen = 0
+         for i, card in ipairs({{c1, c0, c1}}) do
+             local e = Effect.CreateEffect(card)
+             e:SetType({})
+             e:SetCode({})
+             e:SetCountLimit(1)
+             e:SetOperation(function() seen = seen * 10 + i end)
+             Duel.RegisterEffect(e, 0)
+         end",
+        c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_CONTINUOUS,
+        c::EVENT_PHASE | c::PHASE_END,
+    );
+    let cards = [(10, Location::MZONE, 0), (10, Location::MZONE, 1)];
+    let (_, mut d) = original_run(&cards, &script, "", &[7]);
+    assert_eq!(d.script_global_integer("seen").unwrap(), 123);
+}
+
+/// "Any monster destroyed by battle with this card is banished instead" does not apply when the battle destroys that
+/// monster too, unless the effect is another card's (md A90).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_monster_destroyed_in_the_same_battle_redirects_nothing() {
+    let run = |attack: u32, on: &str| {
+        let card = |owner, code, location, sequence, position| NewCard {
+            team: owner,
+            duelist: 0,
+            controller: owner,
+            code,
+            location,
+            sequence,
+            position,
+        };
+        let (one, two) = (Player::One, Player::Two);
+        let up = Position::FACEUP_ATTACK;
+        let mut b = Duel::builder(Data)
+            .seed([1, 2, 3, 4])
+            .flags(c::DUEL_MD_CHAIN_EFFECT | c::DUEL_ATTACK_FIRST_TURN)
+            .card(card(one, 1, Location::MZONE, 0, up))
+            .card(card(two, 2, Location::MZONE, 0, up))
+            .card(card(one, 1, Location::MZONE, 1, up));
+        for (player, s) in (0..8).flat_map(|s| [(one, s), (two, s)]) {
+            let down = Position::FACEDOWN_DEFENSE;
+            b = b.card(card(player, 3, Location::DECK, s, down));
+        }
+        let mut d = b.build().unwrap();
+        for i in 0..3 {
+            let h = d.cards[i].lua.clone();
+            d.lua_mut().set_global_object(&format!("c{i}"), &h);
+        }
+        let script = format!(
+            "for card, atk in pairs({{[c0] = {attack}, [c1] = 1000}}) do
+                 local a = Effect.CreateEffect(card); a:SetType({single}); a:SetCode({}); a:SetValue(atk)
+                 card:RegisterEffect(a)
+             end
+             function redirect(card)
+                 local e = Effect.CreateEffect(card); e:SetCode({}); e:SetValue({}); return e
+             end
+             {on}",
+            c::EFFECT_SET_ATTACK,
+            c::EFFECT_BATTLE_DESTROY_REDIRECT,
+            c::LOCATION_REMOVED,
+            single = c::EFFECT_TYPE_SINGLE,
+        );
+        assert!(d.load_script("=t", script.as_bytes()), "{:?}", d.error());
+        d.start();
+        let mut attacked = false;
+        for _ in 0..200 {
+            let status = d.process();
+            let mut last = 0;
+            for f in crate::wire::frames(&d.take_messages()).unwrap() {
+                last = u64::from(f[0]);
+                attacked |= last == c::MSG_BATTLE;
+            }
+            if status == crate::Status::Awaiting {
+                match last {
+                    c::MSG_SELECT_BATTLECMD if attacked => break,
+                    c::MSG_SELECT_CARD => d.respond(&[0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]),
+                    c::MSG_SELECT_IDLECMD => d.respond(&6i32.to_le_bytes()),
+                    c::MSG_SELECT_BATTLECMD => d.respond(&1i32.to_le_bytes()),
+                    _ => d.respond(&(-1i32).to_le_bytes()),
+                }
+            }
+        }
+        assert!(attacked, "{:?}", d.error());
+        [0, 1].map(|i: usize| u64::from(d.cards[i].location))
+    };
+    let (mz, gy, out) = (c::LOCATION_MZONE, c::LOCATION_GRAVE, c::LOCATION_REMOVED);
+    let own = format!(
+        "local e = redirect(c0); e:SetType({}); c0:RegisterEffect(e)",
+        c::EFFECT_TYPE_SINGLE
+    );
+    assert_eq!(run(1500, &own), [mz, out]);
+    assert_eq!(run(1000, &own), [gy, gy]);
+    let of_another = format!(
+        "local e = redirect(c2); e:SetType({}); e:SetRange({mz}); e:SetTargetRange({mz}, 0); c2:RegisterEffect(e)",
+        c::EFFECT_TYPE_FIELD
+    );
+    assert_eq!(run(1500, &of_another), [mz, out]);
+    assert_eq!(run(1000, &of_another), [gy, out]);
+}
+
+/// "No" to the special way to Tribute goes back to the choice between Summon and Set as well (md A90).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn no_to_the_way_of_a_summon_by_an_effect_goes_back_to_its_choice() {
+    let script = format!(
+        "local a = Effect.CreateEffect(c0); a:SetType({}); a:SetRange({})
+         a:SetOperation(function(e, tp) Duel.MdSummonOrSet(tp, Group.FromCards(c1), true, nil) end)
+         c0:RegisterEffect(a)
+         for _, code in ipairs({{{}, {}}}) do
+             local e = Effect.CreateEffect(c1); e:SetType({}); e:SetCode(code); e:SetProperty(0x400)
+             e:SetCondition(function(e, c) return true end)
+             c1:RegisterEffect(e)
+         end",
+        c::EFFECT_TYPE_IGNITION,
+        c::LOCATION_MZONE,
+        c::EFFECT_LIMIT_SUMMON_PROC,
+        c::EFFECT_LIMIT_SET_PROC,
+        c::EFFECT_TYPE_SINGLE,
+    );
+    let cards = [(10, Location::MZONE, 1), (11, Location::HAND, 0)];
+    let (down, up) = (c::POS_FACEDOWN_DEFENSE as i32, c::POS_FACEUP_ATTACK as i32);
+    for (first, then, last) in [(down, up, c::MSG_SUMMONED), (up, down, c::MSG_SET)] {
+        let answers = [5, FIRST_CARD, first, c::ASK_BACK, FIRST_CARD, then, 0];
+        let (log, _) = original_run(&cards, &script, "", &answers);
+        let (pick, place, way) = (
+            c::MSG_SELECT_CARD,
+            c::MSG_SELECT_POSITION,
+            c::MSG_SELECT_OPTION,
+        );
+        let kinds = of_kinds(&log, &[pick, place, way, last]);
+        assert_eq!(kinds, [pick, place, way, pick, place, way, last]);
+    }
+}

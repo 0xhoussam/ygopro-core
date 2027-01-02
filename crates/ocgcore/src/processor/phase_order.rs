@@ -202,18 +202,25 @@ impl Duel {
     }
 
     /// The place of a waiting effect of one player. An effect of a card the list does not name comes after it, those
-    /// that just apply last; then the effects of one card by where their copies are.
+    /// that just apply last; then the effects of one card by where their copies are. One that is no longer on its card
+    /// ("return it during the Standby Phase") goes by when it was made, whichever copy made it.
     fn waiting_place(&self, phase: u32, w: &Waiting) -> (u32, Reverse<bool>, u8, u32, EffectId) {
         let handler = self.handler_of(w.effect);
         let card = &self.cards[handler.0 as usize];
         let place = |code: u32| self.core.phase_order.get(&(phase, code)).copied();
         let place = place(card.data.code).or_else(|| place(card.data.alias));
-        let at = card.location;
+        let lingering = !w.trigger
+            && self.effects[w.effect.0 as usize].flag[0] & crate::effects::FLAG_FIELD_ONLY != 0;
+        let (location, sequence) = if lingering {
+            (0, 0)
+        } else {
+            (card.location.trailing_zeros() as u8, card.sequence)
+        };
         (
             place.map_or(u32::MAX, u32::from),
             Reverse(w.trigger),
-            at.trailing_zeros() as u8,
-            card.sequence,
+            location,
+            sequence,
             w.effect,
         )
     }

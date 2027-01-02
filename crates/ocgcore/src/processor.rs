@@ -3283,8 +3283,26 @@ impl Duel {
                     }
                     return Flow::Next;
                 }
+                let mut target = me;
+                // Fork (md A95): who takes the damage is settled first; only that player can gain LP instead (Konami Q&A 14686)
+                let reflect_first = self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT);
+                let reflecting = self.filter_player_effect(me, c::EFFECT_REFLECT_DAMAGE);
+                for &peff in reflecting.iter().filter(|_| reflect_first) {
+                    let args = [
+                        CArg::Effect(reason_effect),
+                        CArg::Int(i64::from(*amount)),
+                        CArg::Int(i64::from(reason)),
+                        CArg::Int(i64::from(reason_player)),
+                        CArg::OptCard(reason_card),
+                    ];
+                    if self.effect_check_value_condition(peff, &args) {
+                        target = 1 - me;
+                        *reflected = true;
+                        break;
+                    }
+                }
                 if reason & rdamage == 0 {
-                    for peff in self.filter_player_effect(me, c::EFFECT_REVERSE_DAMAGE) {
+                    for peff in self.filter_player_effect(target, c::EFFECT_REVERSE_DAMAGE) {
                         let args = [
                             CArg::Effect(reason_effect),
                             CArg::Int(i64::from(reason)),
@@ -3293,7 +3311,7 @@ impl Duel {
                         ];
                         if self.effect_check_value_condition(peff, &args) {
                             self.proc.emplace(Unit::LpChange {
-                                player,
+                                player: Player::from_id(target).expect("player id"),
                                 amount: *amount,
                                 recover: true,
                                 reason: (reason & rrecover) | rdamage | c::REASON_EFFECT as u32,
@@ -3307,8 +3325,7 @@ impl Duel {
                         }
                     }
                 }
-                let mut target = me;
-                for peff in self.filter_player_effect(me, c::EFFECT_REFLECT_DAMAGE) {
+                for &peff in reflecting.iter().filter(|_| !reflect_first) {
                     let args = [
                         CArg::Effect(reason_effect),
                         CArg::Int(i64::from(*amount)),

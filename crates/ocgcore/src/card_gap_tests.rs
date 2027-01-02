@@ -4600,3 +4600,38 @@ fn a_banisher_that_leaves_together_banishes_nothing() {
         assert_eq!(ran(&mut d), want, "{sent}: {:?}", d.error());
     }
 }
+
+/// Effect damage that the other player takes instead does not heal the first one; a player who turns damage into LP
+/// gains it when the damage is turned to them (Konami Q&A 14686).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_reflected_damage_heals_only_who_would_take_it() {
+    for (healing, want) in [("-1", 800_007_000), ("0", 800_007_000), ("1", 800_009_000)] {
+        let script = format!(
+            "ran = 0
+             local function on_player(player, code)
+                 local e = Effect.CreateEffect(c0); e:SetType({field}); e:SetCode(code); e:SetProperty(0x800)
+                 e:SetTargetRange(1, 0); e:SetValue(1); Duel.RegisterEffect(e, player)
+             end
+             on_player(0, {reflect})
+             if {healing} >= 0 then on_player({healing}, {reverse}) end
+             effect(c0, {ignition}, 0, {mz}, 1, function(e)
+                 e:SetCountLimit(1); e:SetOperation(function()
+                     Duel.Damage(0, 1000, {reason})
+                     ran = Duel.GetLP(0) * 100000 + Duel.GetLP(1)
+                 end)
+             end)",
+            field = c::EFFECT_TYPE_FIELD,
+            ignition = c::EFFECT_TYPE_IGNITION,
+            reflect = c::EFFECT_REFLECT_DAMAGE,
+            reverse = c::EFFECT_REVERSE_DAMAGE,
+            mz = c::LOCATION_MZONE,
+            reason = c::REASON_EFFECT,
+        );
+        let (_, mut d) = original_run(&[(10, Location::MZONE, 0)], &script, "", &[5]);
+        assert_eq!(ran(&mut d), want, "{healing}: {:?}", d.error());
+    }
+}

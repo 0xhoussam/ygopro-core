@@ -3665,6 +3665,11 @@ impl Duel {
     fn damage_calculation(&mut self, announce: bool) {
         let attacker = self.core.battle.attacker.expect("attacking");
         let target = self.core.battle.attack_target;
+        // Fork (md A95): "can attack all Defense Position monsters" ends when the attacked one is in Attack Position by the
+        // damage calculation (Konami Q&A 18264)
+        if target.is_some() && self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
+            self.attack_all_target_check();
+        }
         let pa = self.cards[attacker.0 as usize]
             .controller
             .expect("on the field");

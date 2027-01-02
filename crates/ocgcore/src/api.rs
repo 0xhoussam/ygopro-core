@@ -631,7 +631,10 @@ impl Duel {
         let Some(&top) = self.field.players[p].main.last() else {
             return Some(true);
         };
-        if count == 1 && u64::from(self.cards[top.0 as usize].position) & c::POS_FACEUP != 0 {
+        // Fork (md A100): "Convulsion of Nature" shows the top card as well, without turning its position (Konami Q&A 8798)
+        let shown = u64::from(self.cards[top.0 as usize].position) & c::POS_FACEUP != 0
+            || self.core.adjust.deck_reversed && self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT);
+        if count == 1 && shown {
             let re = self.core.reason_effect;
             return Some(self.card_able_to_cost(
                 top,

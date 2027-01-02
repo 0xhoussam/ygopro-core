@@ -3955,6 +3955,62 @@ fn rulings_about_attribute_origin_and_copied_effects() {
     assert_eq!(ran(&mut d), 31, "{:?}", d.error());
 }
 
+/// A new Level ends the changes before it for good (Konami Q&A 8984), and a top card shown by "Convulsion of Nature"
+/// tells whether it can be sent to the GY as a cost (Q&A 8798; md A100).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_new_level_ends_the_earlier_changes_and_a_shown_top_card_can_be_a_cost() {
+    let script = format!(
+        "ran = 0
+         local function change(code, value)
+             local e = Effect.CreateEffect(c1); e:SetType({single}); e:SetCode(code); e:SetValue(value)
+             e:SetReset({standard}); c0:RegisterEffect(e)
+             return e
+         end
+         effect(c0, {ignition}, 0, {mz}, 9, function(e) e:SetOperation(function()
+             local printed = c0:GetLevel()
+             change({update}, 2)
+             if c0:GetLevel() == printed + 2 then ran = ran | 1 end
+             local set = change({set}, 9)
+             change({update}, 1)
+             if c0:GetLevel() == 10 then ran = ran | 2 end
+             set:Reset()
+             if c0:GetLevel() == printed + 1 then ran = ran | 4 end
+             local away = Effect.CreateEffect(c1); away:SetType({field}); away:SetCode({redirect})
+             away:SetProperty({ignore}); away:SetRange({mz}); away:SetTargetRange({all}, {all}); away:SetValue({out})
+             away:SetTarget(function(_, c) return c:IsType(2) end)
+             c1:RegisterEffect(away)
+             if not Duel.IsPlayerCanDiscardDeckAsCost(0, 1) then ran = ran | 8 end
+             local turn = Effect.CreateEffect(c1); turn:SetType({field}); turn:SetCode({reverse})
+             turn:SetProperty({player}); turn:SetRange({mz}); turn:SetTargetRange(1, 1)
+             c1:RegisterEffect(turn)
+             Duel.AdjustInstantly()
+         end) end)
+         effect(c1, {ignition}, 0, {mz}, 9, function(e) e:SetOperation(function()
+             if Duel.IsPlayerCanDiscardDeckAsCost(0, 1) then ran = ran | 16 end
+         end) end)",
+        single = c::EFFECT_TYPE_SINGLE,
+        field = c::EFFECT_TYPE_FIELD,
+        ignition = c::EFFECT_TYPE_IGNITION,
+        standard = c::RESET_EVENT | 0x1fe0000,
+        update = c::EFFECT_UPDATE_LEVEL,
+        set = c::EFFECT_CHANGE_LEVEL,
+        redirect = c::EFFECT_TO_GRAVE_REDIRECT,
+        reverse = c::EFFECT_REVERSE_DECK,
+        ignore = 0x80,
+        player = 0x800,
+        mz = c::LOCATION_MZONE,
+        all = 0xff,
+        out = c::LOCATION_REMOVED,
+    );
+    let cards = [(10, Location::MZONE, 0), (11, Location::MZONE, 1)];
+    let (_, mut d) = original_run(&cards, &script, "", &[5, (1 << 16) | 5]);
+    assert_eq!(ran(&mut d), 31, "{:?}", d.error());
+}
+
 /// Only the first discard down to the hand limit lets effects be activated (Konami Q&A 24089, md A93).
 #[test]
 #[cfg_attr(

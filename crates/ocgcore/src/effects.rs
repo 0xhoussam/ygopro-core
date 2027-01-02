@@ -282,6 +282,22 @@ impl Duel {
                 ],
                 _ => &[],
             };
+            // Fork (md A100): a new Level or Rank also ends the earlier changes for good (Konami Q&A 8984)
+            let given = |d: &EffectData| d.flag[0] & FLAG_INITIAL == 0;
+            let new = &self.effects[effect_id.0 as usize];
+            let stars = matches!(code64, c::EFFECT_CHANGE_LEVEL | c::EFFECT_CHANGE_RANK)
+                && self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+                && given(new)
+                && new.condition == 0;
+            let overridden = match code64 {
+                c::EFFECT_CHANGE_LEVEL if stars => {
+                    &[c::EFFECT_UPDATE_LEVEL, c::EFFECT_CHANGE_LEVEL][..]
+                }
+                c::EFFECT_CHANGE_RANK if stars => {
+                    &[c::EFFECT_UPDATE_RANK, c::EFFECT_CHANGE_RANK][..]
+                }
+                _ => overridden,
+            };
             if !overridden.is_empty() {
                 let doomed: Vec<EffectId> = self.cards[card_id.0 as usize]
                     .effects
@@ -293,6 +309,7 @@ impl Duel {
                         let d = &self.effects[e.0 as usize];
                         overridden.contains(&u64::from(d.code))
                             && d.flag[0] & FLAG_SINGLE_RANGE == 0
+                            && (!stars || given(d))
                     })
                     .collect();
                 for e in doomed {

@@ -3826,3 +3826,31 @@ fn no_to_the_way_of_a_summon_by_an_effect_goes_back_to_its_choice() {
         assert_eq!(kinds, [pick, place, way, pick, place, way, last]);
     }
 }
+
+/// A forced quick effect of a Continuous Trap can also be used together with the card's activation, as Konami's notes say for
+/// Lucky Chance (md A91).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_forced_quick_effect_is_used_together_with_the_activation_of_its_card() {
+    let script = format!(
+        "local a = Effect.CreateEffect(c0); a:SetType({}); a:SetCode({}); c0:RegisterEffect(a)
+         effect(c0,{},{},{},7)
+         effect(c1,{},0,{},9,function(e) e:SetCountLimit(1) end)",
+        c::EFFECT_TYPE_ACTIVATE,
+        c::EVENT_FREE_CHAIN,
+        c::EFFECT_TYPE_QUICK_F,
+        c::EVENT_CHAINING,
+        c::LOCATION_SZONE,
+        c::EFFECT_TYPE_IGNITION,
+        c::LOCATION_MZONE
+    );
+    let cards = [(LASTING_TRAP, Location::SZONE, 0), (11, Location::MZONE, 0)];
+    for (together, used) in [(1, 79), (0, 9)] {
+        let (log, mut d) = original_run(&cards, &script, "", &[-1, -1, 5, 0, together]);
+        assert_eq!(of_kinds(&log, &[c::MSG_SELECT_EFFECTYN]).len(), 1);
+        assert_eq!(d.script_global_integer("used").unwrap(), used);
+    }
+}

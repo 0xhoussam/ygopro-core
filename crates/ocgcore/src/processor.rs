@@ -5306,7 +5306,11 @@ impl Duel {
         let handler = self
             .effect_get_handler(e)
             .expect("a Continuous Trap activation has a handler");
-        let want = c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_TRIGGER_O | c::EFFECT_TYPE_QUICK_O;
+        // A91: upstream leaves forced quick effects out; Konami's notes allow them too (Lucky Chance)
+        let want = c::EFFECT_TYPE_TRIGGER_F
+            | c::EFFECT_TYPE_TRIGGER_O
+            | c::EFFECT_TYPE_QUICK_O
+            | c::EFFECT_TYPE_QUICK_F;
         self.cards[handler.0 as usize]
             .effects
             .field

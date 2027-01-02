@@ -117,6 +117,7 @@ is created, via the `emit!` macro, and at the end of `process`; `Card::stat_repo
 | Effects a card left behind for a phase ("return it during the Standby Phase", registered to the player) apply in the order they were made, not by the place of the card that made them (`DUEL_MD_CHAIN_EFFECT`, md A90) | `lingering_effects_of_a_phase_apply_in_the_order_they_were_made` |
 | `EFFECT_BATTLE_DESTROY_REDIRECT` of a monster (its own, or gained from a monster) does not apply when the same battle destroys that monster; one of another card does (`DUEL_MD_CHAIN_EFFECT`, md A90) | `a_monster_destroyed_in_the_same_battle_redirects_nothing` |
 | "No" to the special way to Tribute, in a Summon or Set that an effect lets the player make, goes back to the choice between the two (md A90) | `no_to_the_way_of_a_summon_by_an_effect_goes_back_to_its_choice` |
+| A forced quick effect of a Continuous Trap can also be used together with the card's activation (Lucky Chance, md A91) | `a_forced_quick_effect_is_used_together_with_the_activation_of_its_card` |
 | `Card.IsPreviousLocation(LOCATION_PZONE)` looks at the previous Pendulum Zone, as upstream | none |
 
 `EFFECT_UNSTOPPABLE_ATTACK` (code 404, a single effect) is now admitted by the effect-support gate (its consumers in battle were

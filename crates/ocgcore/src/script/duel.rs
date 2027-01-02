@@ -123,8 +123,14 @@ fn get_battle_damage(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     if player > 1 {
         return Ok(Flow::Return);
     }
-    let (_, _, dmg) = duel(cx)?.battle_flags();
-    cx.push_integer(i64::from(dmg[usize::from(player)]));
+    let d = duel(cx)?;
+    // damage that will be gained as LP instead is no damage to take (md A98, Konami Q&A 19942)
+    let amount = if d.battle_damage_gained(player) {
+        0
+    } else {
+        d.battle_flags().2[usize::from(player)]
+    };
+    cx.push_integer(i64::from(amount));
     Ok(Flow::Return)
 }
 

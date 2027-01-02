@@ -3548,6 +3548,19 @@ fn battle_damage_is_gained_before_it_is_avoided_and_its_amount_can_be_read() {
         let only = format!("lasting({avoid}, 1, function() return damage() {limit} end)");
         assert_eq!(lp_change(&only), want, "{limit}");
     }
+    // damage that will be gained is no damage to take (Konami Q&A 19942, md A98)
+    let asks = format!(
+        "local e = Effect.CreateEffect(c0); e:SetType({}); e:SetCode({})
+         e:SetOperation(function() if Duel.GetBattleDamage(1) == 0 then Duel.SetLP(1, 1) end end)
+         Duel.RegisterEffect(e, 0)",
+        c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_CONTINUOUS,
+        c::EVENT_PRE_DAMAGE_CALCULATE,
+    );
+    assert_eq!(lp_change(&asks), -full);
+    assert_eq!(
+        lp_change(&format!("{asks} lasting({gain}, 1)")),
+        1 - 8000 + full
+    );
 }
 
 /// A script can ask in which order the player picked the cards (md A87): S:P Little Knight returns them in it.

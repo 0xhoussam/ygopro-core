@@ -3534,6 +3534,12 @@ impl Duel {
         bd
     }
 
+    /// Fork (md A98): `player` gains the battle damage of this battle as LP instead (`EFFECT_REVERSE_DAMAGE`).
+    pub(crate) fn battle_damage_gained(&self, player: u8) -> bool {
+        self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+            && self.core.battle.battle_gain[usize::from(player)]
+    }
+
     /// Which player gains the battle damage `dmg` as LP ("Muscle Medic"): decided before the
     /// damage becomes 0, half or another value, which then has nothing left to change (Konami Q&A
     /// 15393: step 05 of the calculation, before 06 to 10; a doubled damage is step 01). Publishes

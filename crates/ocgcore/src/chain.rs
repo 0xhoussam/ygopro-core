@@ -230,6 +230,19 @@ impl Duel {
             self.card_get_type(h)
         } else {
             let o = d.owner.expect("an effect has an owner");
+            let own_leaving = d.handler == Some(o)
+                && u64::from(d.kind) & c::EFFECT_TYPE_SINGLE != 0
+                && u64::from(d.code) == c::EVENT_LEAVE_FIELD;
+            let k = &self.cards[o.0 as usize];
+            // Fork (md A95): "when this card leaves the field" of a monster used as an Equip Spell is the effect of a Spell
+            // (Konami Q&A 16312): the card counts as what it was on the field
+            if own_leaving
+                && self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+                && k.location & crate::field::ONFIELD == 0
+                && k.previous.location & crate::field::ONFIELD != 0
+            {
+                return k.prev_state.card_type;
+            }
             self.card_get_type(o)
         }
     }

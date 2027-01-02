@@ -4444,3 +4444,32 @@ fn rulings_about_a_lost_equip_target_and_doubled_damage() {
     let (_, mut d) = original_run(&cards, &script, "", &[5]);
     assert_eq!(ran(&mut d), 7, "{:?}", d.error());
 }
+
+/// "When this card leaves the field" of a monster that was an Equip Card is the effect of a Spell (Konami Q&A 16312,
+/// md A95).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_monster_equipped_as_a_spell_leaves_as_a_spell() {
+    let script = format!(
+        "ran = 0
+         effect(c1, {leaving}, {leave}, nil, 2, function(e)
+             e:SetOperation(function(e) if e:IsSpellEffect() and not e:IsMonsterEffect() then ran = ran | 1 end end)
+         end)
+         effect(c0, {ignition}, 0, {mz}, 1, function(e)
+             e:SetCountLimit(1); e:SetOperation(function(e, tp)
+                 Duel.Equip(tp, c1, c0)
+                 Duel.Destroy(c1, 0x40)
+             end)
+         end)",
+        leaving = c::EFFECT_TYPE_CONTINUOUS | c::EFFECT_TYPE_SINGLE,
+        ignition = c::EFFECT_TYPE_IGNITION,
+        leave = c::EVENT_LEAVE_FIELD,
+        mz = c::LOCATION_MZONE,
+    );
+    let cards = [(10, Location::MZONE, 0), (11, Location::GRAVE, 0)];
+    let (_, mut d) = original_run(&cards, &script, "", &[5]);
+    assert_eq!(ran(&mut d), 1, "{:?}", d.error());
+}

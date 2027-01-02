@@ -135,6 +135,7 @@ is created, via the `emit!` macro, and at the end of `process`; `Card::stat_repo
 | `Duel.MdAttacksPastMonsters()`: a direct attack past monsters stays one when they leave in the Damage Step (12442, md A94) | none yet |
 | The monster a card was equipped to is known while "leaves the field" is looked at; "no damage of N or less" (`EFFECT_FLAG_DELAY`) is asked after the effects that double or halve (16346) (md A95) | `rulings_about_a_lost_equip_target_and_doubled_damage` |
 | A face-down monster is no Synchro Material where an effect names it (10960), reflected battle damage is not inflicted back (12398) (md A95) | none yet |
+| "When this card leaves the field" of a monster used as an Equip Spell is the effect of a Spell (16312, md A95) | `a_monster_equipped_as_a_spell_leaves_as_a_spell` |
 
 `EFFECT_UNSTOPPABLE_ATTACK` (code 404, a single effect) is now admitted by the effect-support gate (its consumers in battle were
 already ported). Upstream creates `MSG_MOVE` before the card changes place and fills it in afterwards; the port builds it

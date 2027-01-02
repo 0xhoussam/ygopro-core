@@ -3530,3 +3530,34 @@ fn battle_damage_is_gained_before_it_is_avoided_and_its_amount_can_be_read() {
         assert_eq!(lp_change(&only), want, "{limit}");
     }
 }
+
+/// A script can ask in which order the player picked the cards (md A87): S:P Little Knight returns them in it.
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_script_can_read_the_order_of_the_picks() {
+    for (first, second) in [("c1", "c2"), ("c2", "c1")] {
+        let script = format!(
+            "ran = 0
+             local a = Effect.CreateEffect(c0); a:SetType({}); a:SetRange({})
+             a:SetOperation(function(e, tp)
+                 Group.FromCards({first}):Select(tp, 1, 1, nil)
+                 Group.FromCards({second}):Select(tp, 1, 1, nil)
+                 if Duel.MdPicked(c0) == 0 and 0 < Duel.MdPicked({first})
+                     and Duel.MdPicked({first}) < Duel.MdPicked({second}) then ran = 1 end
+             end)
+             c0:RegisterEffect(a)",
+            c::EFFECT_TYPE_IGNITION,
+            c::LOCATION_MZONE,
+        );
+        let cards = [
+            (10, Location::MZONE, 1),
+            (11, Location::HAND, 0),
+            (12, Location::HAND, 1),
+        ];
+        let (_, mut d) = original_run(&cards, &script, "", &[5, FIRST_CARD, FIRST_CARD]);
+        assert_eq!(ran(&mut d), 1, "{:?}", d.error());
+    }
+}

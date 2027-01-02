@@ -3536,6 +3536,19 @@ impl Duel {
         bd
     }
 
+    /// Fork (md A98): "`player` takes no damage": an `EFFECT_CHANGE_DAMAGE` with the plain value 0. One with a function may
+    /// count its uses, so it is not asked here.
+    pub(crate) fn takes_no_damage_at_all(&mut self, player: u8) -> bool {
+        self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+            && self
+                .filter_player_effect(player, c::EFFECT_CHANGE_DAMAGE)
+                .into_iter()
+                .any(|e| {
+                    let d = &self.effects[e.0 as usize];
+                    d.flag[0] & crate::effects::FLAG_FUNC_VALUE == 0 && d.value == 0
+                })
+    }
+
     /// Fork (md A98): `player` gains the battle damage of this battle as LP instead (`EFFECT_REVERSE_DAMAGE`).
     pub(crate) fn battle_damage_gained(&self, player: u8) -> bool {
         self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)

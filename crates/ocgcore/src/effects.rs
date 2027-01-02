@@ -200,7 +200,7 @@ pub struct FieldEffects {
     pub grant: Vec<(EffectId, Vec<(CardId, EffectId)>)>,
 }
 
-const FLAG_FUNC_VALUE: u32 = 0x0002;
+pub(crate) const FLAG_FUNC_VALUE: u32 = 0x0002;
 const FLAG_COUNT_LIMIT: u32 = 0x0004;
 const FLAG_COPY_INHERIT: u32 = 0x2000;
 const FLAG_UNCOPYABLE: u32 = 0x0004_0000;

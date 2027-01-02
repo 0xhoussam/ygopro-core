@@ -158,9 +158,10 @@ impl Duel {
         }
         // Fork (md A78): an effect about the Summon of its own monster activates in the Monster Zone, and
         // (md A86) one about the card being sent somewhere activates where it was sent: not when the card moved on
-        // (Konami Q&A 23264).
+        // (Konami Q&A 23264). So does "when this card is flipped face-up" of a monster that is no Flip monster (md A98,
+        // Q&A 18900).
         if kind & c::EFFECT_TYPE_SINGLE != 0
-            && matches!(
+            && (matches!(
                 code,
                 c::EVENT_SUMMON_SUCCESS
                     | c::EVENT_SPSUMMON_SUCCESS
@@ -171,7 +172,7 @@ impl Duel {
                     | c::EVENT_TO_HAND
                     | c::EVENT_DESTROYED
                     | c::EVENT_LEAVE_FIELD
-            )
+            ) || (code == c::EVENT_FLIP && kind & c::EFFECT_TYPE_FLIP == 0))
             && self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
             && !self.has_relation(handler, ch)
         {

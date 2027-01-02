@@ -132,8 +132,9 @@ fn get_battle_damage(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         return Ok(Flow::Return);
     }
     let d = duel(cx)?;
-    // damage that will be gained as LP instead is no damage to take (md A98, Konami Q&A 19942)
-    let amount = if d.battle_damage_gained(player) {
+    // damage that will be gained as LP instead, or that an effect makes 0, is no damage to take (md A98, Konami Q&A
+    // 19942, 19011)
+    let amount = if d.battle_damage_gained(player) || d.takes_no_damage_at_all(player) {
         0
     } else {
         d.battle_flags().2[usize::from(player)]

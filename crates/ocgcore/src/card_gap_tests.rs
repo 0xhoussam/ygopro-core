@@ -3561,6 +3561,10 @@ fn battle_damage_is_gained_before_it_is_avoided_and_its_amount_can_be_read() {
         lp_change(&format!("{asks} lasting({gain}, 1)")),
         1 - 8000 + full
     );
+    // and so is damage that "you take no damage" makes 0 (Konami Q&A 19011)
+    let none = format!("lasting({}, 0)", c::EFFECT_CHANGE_DAMAGE);
+    assert_eq!(lp_change(&none), 0);
+    assert_eq!(lp_change(&format!("{asks} {none}")), 1 - 8000);
     // whether the monsters came to damage calculation, also known at the end of the Damage Step (Konami Q&A 19441)
     let end = |start: &str| {
         lp_change(&format!(
@@ -4801,4 +4805,67 @@ fn a_monster_is_summoned_with_the_restrictions_of_the_effect() {
     let cards = [(10, Location::MZONE, 0), (11, Location::GRAVE, 0)];
     let (log, mut d) = original_run(&cards, &script, "", &[5, 0]);
     assert_eq!(ran(&mut d), 3, "{:?} {log:?}", d.error());
+}
+
+/// "When this card is flipped face-up" of a monster that is no Flip monster is activated in the Monster Zone: not when the
+/// monster left it in the same chain (Konami Q&A 18900, md A98).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_flipped_monster_that_left_has_no_effect_about_it() {
+    let flip = c::EFFECT_TYPE_FLIP;
+    for (kind, leaves, want) in [(0, false, 1), (0, true, 0), (flip, true, 1)] {
+        let script = format!(
+            "ran = 0
+             effect(c1, {kind}, {code}, nil, 1, function(e) e:SetOperation(function() ran = ran + 1 end) end)
+             effect(c0, {ignition}, 0, {mz}, 1, function(e)
+                 e:SetCountLimit(1); e:SetOperation(function()
+                     Duel.ChangePosition(c1, {up})
+                     if {leaves} then Duel.BreakEffect(); Duel.SendtoGrave(c1, {reason}) end
+                 end)
+             end)",
+            kind = kind | c::EFFECT_TYPE_SINGLE | c::EFFECT_TYPE_TRIGGER_F,
+            code = c::EVENT_FLIP,
+            ignition = c::EFFECT_TYPE_IGNITION,
+            mz = c::LOCATION_MZONE,
+            up = c::POS_FACEUP_ATTACK,
+            reason = c::REASON_EFFECT,
+        );
+        let cards = [(10, Location::MZONE, 0), (HIDDEN, Location::MZONE, 1)];
+        let (_, mut d) = original_run(&cards, &script, "", &[5]);
+        assert_eq!(ran(&mut d), want, "{kind} {leaves}: {:?}", d.error());
+    }
+}
+
+/// A Trap that Summons itself as a monster from the GY was no monster there (Konami Q&A 18430, md A98).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_trap_in_the_gy_is_no_monster_summoned_from_the_gy() {
+    for (code, want) in [(11, 11), (TRAP, 20)] {
+        let script = format!(
+            "ran = 0
+             effect(c0, {ignition}, 0, {mz}, 1, function(e)
+                 e:SetCountLimit(1); e:SetOperation(function()
+                     if c1:IsType({trap}) then c1:AddMonsterAttribute({normal}) end
+                     Duel.SpecialSummon(c1, 0, 0, 0, true, true, {attack})
+                     ran = c1:IsLocation({mz}) and (c1:IsSummonLocation({grave}) and 10 or 20) or 0
+                     if c1:GetSummonLocation() == {grave} then ran = ran + 1 end
+                 end)
+             end)",
+            ignition = c::EFFECT_TYPE_IGNITION,
+            mz = c::LOCATION_MZONE,
+            trap = c::TYPE_TRAP,
+            normal = c::TYPE_NORMAL | c::TYPE_TRAP,
+            attack = c::POS_FACEUP_ATTACK,
+            grave = c::LOCATION_GRAVE,
+        );
+        let cards = [(10, Location::MZONE, 0), (code, Location::GRAVE, 0)];
+        let (_, mut d) = original_run(&cards, &script, "", &[5]);
+        assert_eq!(ran(&mut d), want, "{code}: {:?}", d.error());
+    }
 }

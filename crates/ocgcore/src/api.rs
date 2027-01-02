@@ -2765,11 +2765,26 @@ impl Duel {
         )
     }
 
+    /// Fork (md A98): where a monster was Summoned from. A Spell/Trap that became a monster was none in the GY: it is not
+    /// "Special Summoned from the GY" (Konami Q&A 18430).
+    fn md_summon_location(&self, card: CardId) -> u8 {
+        use crate::types::constants as c;
+        let k = &self.cards[card.0 as usize];
+        let became_monster = u64::from(k.data.card_type) & c::TYPE_MONSTER == 0;
+        if self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+            && became_monster
+            && u64::from(k.summon_location) == c::LOCATION_GRAVE
+        {
+            return 0;
+        }
+        k.summon_location
+    }
+
     pub(crate) fn card_summon_info(&self, card: CardId) -> (u32, u8, u8) {
         let k = &self.cards[card.0 as usize];
         (
             k.summon_type & 0xff00_ffff,
-            k.summon_location,
+            self.md_summon_location(card),
             k.summon_player.map_or(0, |p| p.id()),
         )
     }
@@ -6219,7 +6234,7 @@ impl Duel {
     pub(crate) fn card_summon_is_location(&self, card: CardId, loc: u16) -> bool {
         let k = &self.cards[card.0 as usize];
         let mut probe = Card::new(CardData::default(), crate::types::Player::One);
-        probe.location = k.summon_location;
+        probe.location = self.md_summon_location(card);
         probe.sequence = k.summon_sequence;
         probe.pzone = k.summon_pzone;
         probe.is_location(loc)

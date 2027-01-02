@@ -4926,3 +4926,54 @@ fn a_trap_monster_is_not_turned_down_by_a_player_who_cannot_set_traps() {
         assert_eq!(ran(&mut d), want, "{kind} {barred}: {:?}", d.error());
     }
 }
+
+/// An effect that ends the Main Phase is the last thing that happened: a "when" effect misses its timing (Konami Q&A 16680), an
+/// "if" effect and a forced one are activated in the next phase (16682) (md A99).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn triggers_wait_for_the_phase_after_an_ended_main_phase() {
+    let (must, may) = (c::EFFECT_TYPE_TRIGGER_F, c::EFFECT_TYPE_TRIGGER_O);
+    let (main, end) = (c::PHASE_MAIN1, c::PHASE_END);
+    for (kind, delay, ends, want) in [
+        (may, 0x1_0000, false, main),
+        (may, 0x1_0000, true, end),
+        (must, 0, true, end),
+        (may, 0, false, main),
+        (may, 0, true, 0),
+    ] {
+        let script = format!(
+            "ran = 0
+             effect(c2, {trigger}, {code}, {mz}, 1, function(e)
+                 e:SetProperty({delay}); e:SetOperation(function() ran = ran + Duel.GetCurrentPhase() end)
+             end)
+             effect(c0, {ignition}, 0, {mz}, 1, function(e)
+                 e:SetCountLimit(1); e:SetOperation(function()
+                     Duel.SendtoGrave(c1, {reason})
+                     if {ends} then Duel.SkipPhase(0, {main}, {reset}, 1) end
+                 end)
+             end)",
+            trigger = c::EFFECT_TYPE_FIELD | kind,
+            code = c::EVENT_TO_GRAVE,
+            ignition = c::EFFECT_TYPE_IGNITION,
+            mz = c::LOCATION_MZONE,
+            reason = c::REASON_EFFECT,
+            reset = c::RESET_PHASE | c::PHASE_END,
+        );
+        let cards = [
+            (10, Location::MZONE, 0),
+            (11, Location::MZONE, 1),
+            (12, Location::MZONE, 2),
+        ];
+        let first = if kind == must { -1 } else { 1 };
+        let (log, mut d) = original_run(&cards, &script, "", &[5, first, -1, -1]);
+        assert_eq!(
+            ran(&mut d),
+            want as i64,
+            "{kind} {delay} {ends}: {:?} {log:?}",
+            d.error()
+        );
+    }
+}

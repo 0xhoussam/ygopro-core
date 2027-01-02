@@ -343,6 +343,51 @@ impl Duel {
         }
     }
 
+    /// Fork (md A99): whether an effect has just ended the Main Phase. Nothing is activated in it any more.
+    fn main_phase_was_ended(&mut self) -> bool {
+        if !self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+            || !self.core.chains.current_chain.is_empty()
+        {
+            return false;
+        }
+        let code = match u64::from(self.infos.phase) {
+            c::PHASE_MAIN1 => c::EFFECT_SKIP_M1,
+            c::PHASE_MAIN2 => c::EFFECT_SKIP_M2,
+            _ => return false,
+        };
+        !self
+            .filter_player_effect(self.infos.turn_player.id(), code)
+            .is_empty()
+    }
+
+    /// Fork (md A99): what "ends the Main Phase" is the last thing that happened, so "when" effects have missed their timing
+    /// (Konami Q&A 16680); "if" effects and forced ones are activated in the Battle Phase or End Phase that follows (16682).
+    fn hold_triggers_for_next_phase(&mut self, skip_trigger: bool) {
+        if !skip_trigger {
+            let forced = std::mem::take(&mut self.core.triggers.new_fchain);
+            self.core.triggers.held_fchain.extend(forced);
+            for ch in std::mem::take(&mut self.core.triggers.new_ochain) {
+                if self.effects[ch.triggering_effect.0 as usize].flag[0] & eflag::DELAY != 0 {
+                    self.core.triggers.held_ochain.push(ch);
+                }
+            }
+        }
+        self.events.delayed_activate_event.clear();
+        self.core.triggers.delayed_quick_tmp.clear();
+        let moved = std::mem::take(&mut self.events.point_event);
+        self.events.used_event.extend(moved);
+        self.clear_chain_limit();
+        self.reset_chain();
+        self.set_returns_i32(0);
+    }
+
+    /// The triggers that waited for the phase after the Main Phase an effect ended take their place in the queue.
+    pub(super) fn release_held_triggers(&mut self) {
+        let t = &mut self.core.triggers;
+        t.new_fchain.append(&mut t.held_fchain);
+        t.new_ochain.append(&mut t.held_ochain);
+    }
+
     /// Upstream: `field::process(Processors::PointEvent&)`.
     pub(super) fn point_event(
         &mut self,
@@ -357,6 +402,10 @@ impl Duel {
                 self.core.chains.select_chains.clear();
                 let moved = std::mem::take(&mut self.events.instant_event);
                 self.events.point_event.extend(moved);
+                if self.main_phase_was_ended() {
+                    self.hold_triggers_for_next_phase(skip_trigger);
+                    return Flow::Done;
+                }
                 if skip_trigger {
                     return Flow::Jump(7);
                 }

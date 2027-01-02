@@ -1470,6 +1470,9 @@ pub(crate) struct TriggerState {
     pub(crate) new_ochain_b: Vec<crate::chain::Chain>,
     pub(crate) new_fchain_s: Vec<crate::chain::Chain>,
     pub(crate) new_ochain_s: Vec<crate::chain::Chain>,
+    /// Fork (md A99): triggers of a Main Phase that an effect ended, activated in the next phase.
+    pub(crate) held_fchain: Vec<crate::chain::Chain>,
+    pub(crate) held_ochain: Vec<crate::chain::Chain>,
     pub(crate) new_ochain_h: Vec<crate::chain::Chain>,
     /// Scratch buffers of `process_instant_event` (kept empty between calls, only to keep their capacity).
     pub(crate) scratch_tp: Vec<crate::chain::Chain>,
@@ -3003,6 +3006,7 @@ impl Duel {
                 Flow::Next
             }
             TurnStep::Main1Chain => {
+                self.release_held_triggers();
                 if self.triggers_wait() {
                     self.proc.emplace(Unit::PointEvent {
                         skip_trigger: false,
@@ -3133,6 +3137,7 @@ impl Duel {
                 Flow::Next
             }
             TurnStep::EndChain => {
+                self.release_held_triggers();
                 if self.triggers_wait() {
                     self.proc.emplace(Unit::PointEvent {
                         skip_trigger: false,

@@ -2785,7 +2785,11 @@ fn set_unique_on_field(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     // Fork (md A89): "you can only control 1" of a monster counts monsters, not one that is an Equip Card
     let duel = duel_of(cx)?;
     let monster = duel.cards[card.0 as usize].data.card_type & 1 != 0;
-    let anywhere = if monster && duel.field.is_flag(crate::types::constants::DUEL_MD_CHAIN_EFFECT) {
+    let anywhere = if monster
+        && duel
+            .field
+            .is_flag(crate::types::constants::DUEL_MD_CHAIN_EFFECT)
+    {
         0x04
     } else {
         0x0c

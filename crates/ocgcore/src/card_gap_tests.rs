@@ -4456,7 +4456,7 @@ fn a_monster_equipped_as_a_spell_leaves_as_a_spell() {
     let script = format!(
         "ran = 0
          effect(c1, {leaving}, {leave}, nil, 2, function(e)
-             e:SetOperation(function(e) if e:IsSpellEffect() and not e:IsMonsterEffect() then ran = ran | 1 end end)
+             e:SetOperation(function(e) if e:IsActiveType(2) and not e:IsActiveType(1) then ran = ran | 1 end end)
          end)
          effect(c0, {ignition}, 0, {mz}, 1, function(e)
              e:SetCountLimit(1); e:SetOperation(function(e, tp)

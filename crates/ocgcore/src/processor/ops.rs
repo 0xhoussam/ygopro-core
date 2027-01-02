@@ -4,10 +4,9 @@
 //! `field::move_card`, effect-free.
 
 use super::{
-    ArrangeSetStep,
-    emit, timing, EquipStep, Flow, FusionState, MoveToFieldStep, PromptState, RemoveOverlayStep,
-    RpsState, SelectReleaseStep, SortChainState, SpellSetGroupStep, SpellSetStep, Stage, TossStep,
-    Unit, XyzOverlayStep,
+    emit, timing, ArrangeSetStep, EquipStep, Flow, FusionState, MoveToFieldStep, PromptState,
+    RemoveOverlayStep, RpsState, SelectReleaseStep, SortChainState, SpellSetGroupStep,
+    SpellSetStep, Stage, TossStep, Unit, XyzOverlayStep,
 };
 use crate::api::Duel;
 use crate::card::CardId;

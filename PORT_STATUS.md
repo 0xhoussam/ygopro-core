@@ -102,7 +102,7 @@ is created, via the `emit!` macro, and at the end of `process`; `Card::stat_repo
 | Added to its phase, `0x10000` makes `Duel.MdPhaseOrder` list effects "at the start of" the phase: asked about before the first window (md A80, `DUEL_MD_CHAIN_EFFECT`) | `an_effect_at_the_start_of_a_phase_comes_before_the_windows` |
 | An effect in the hand is offered before the draw and at the start of a phase also when no card outside it has one (md A81, all duels) | `an_effect_in_the_hand_is_offered_before_the_draw` |
 | `Duel.ReturnToField` into the one zone its script names does not ask for it (md A82, all duels) | - |
-| Cards one effect placed face-down together (`Duel.SSet`, a Special Summon shown with `Duel.ConfirmCards`, `Duel.ShuffleSetCard`) are arranged by their player, hint `HINT_MD_ARRANGE` (md A83, `DUEL_MD_CHAIN_EFFECT`) | `cards_placed_face_down_together_are_arranged` |
+| Cards one effect placed face-down together (`Duel.SSet`, a Special Summon shown with `Duel.ConfirmCards`; not `Duel.ShuffleSetCard`) are arranged by their player, hint `HINT_MD_ARRANGE` (md A83, `DUEL_MD_CHAIN_EFFECT`) | `cards_placed_face_down_together_are_arranged` |
 | Quick and continuous effects may wait for `EVENT_BATTLE_CONFIRM` | `a_quick_effect_can_wait_for_the_time_before_damage_calculation` |
 | `effect::is_activateable` refuses a second copy of a card that only one can be controlled of (`check_unique_onfield`), as upstream; the check was missing | `a_second_copy_of_a_unique_card_cannot_be_activated` |
 | `Card.IsPreviousLocation(LOCATION_PZONE)` looks at the previous Pendulum Zone, as upstream | none |

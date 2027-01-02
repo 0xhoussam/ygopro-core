@@ -2208,6 +2208,10 @@ fn announce_number(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         options.push(u64::from_lua(cx, -1)?);
         Ok(())
     })?;
+    // the number of a cost is asked for all the same
+    if duel(cx)?.chain_solving() && duel(cx)?.take_only_answer(&options) {
+        return announce_number_done(cx);
+    }
     duel(cx)?.tell_asker();
     duel(cx)?.start_announce_number(player, options);
     Ok(Flow::YieldThen(announce_number_done))
@@ -2247,6 +2251,10 @@ fn announce_number_range(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         .collect();
     if options.is_empty() {
         return Ok(Flow::Return);
+    }
+    // the number of a cost is asked for all the same
+    if duel(cx)?.chain_solving() && duel(cx)?.take_only_answer(&options) {
+        return announce_number_done(cx);
     }
     duel(cx)?.tell_asker();
     duel(cx)?.start_announce_number(player, options);

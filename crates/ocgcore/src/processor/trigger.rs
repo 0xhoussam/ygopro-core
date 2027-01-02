@@ -11,9 +11,7 @@
 use super::first_choice::FirstAnswer;
 use super::{timing, Flow, Frame, PointStep, PromptState, QuickStep, Unit};
 use crate::api::Duel;
-use crate::chain::{
-    eflag, Chain, TEvent, CHAIN_HAND_TRIGGER, CHAIN_WINDOW_TRIGGER, PLAYER_NONE,
-};
+use crate::chain::{eflag, Chain, TEvent, CHAIN_HAND_TRIGGER, CHAIN_WINDOW_TRIGGER, PLAYER_NONE};
 use crate::ids::{CardId, EffectId};
 use crate::types::constants as c;
 use crate::types::Player;
@@ -150,9 +148,7 @@ impl Duel {
         if kind & c::EFFECT_TYPE_SINGLE != 0
             && matches!(
                 code,
-                c::EVENT_SUMMON_SUCCESS
-                    | c::EVENT_SPSUMMON_SUCCESS
-                    | c::EVENT_FLIP_SUMMON_SUCCESS
+                c::EVENT_SUMMON_SUCCESS | c::EVENT_SPSUMMON_SUCCESS | c::EVENT_FLIP_SUMMON_SUCCESS
             )
             && self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
             && !self.has_relation(handler, ch)

@@ -1333,7 +1333,11 @@ impl Duel {
         let offer = std::mem::take(&mut self.core.selection.offer);
         self.core.summoning.summon_cancelable = false;
         self.core.summoning.again = None;
-        if !set && self.field.is_flag(crate::types::constants::DUEL_MD_CHAIN_EFFECT) {
+        if !set
+            && self
+                .field
+                .is_flag(crate::types::constants::DUEL_MD_CHAIN_EFFECT)
+        {
             let stays = |&(id, at): &(CardId, u32)| self.cards[id.0 as usize].fieldid_r == at;
             let picked = offer.iter().any(|o| o.0 == card && stays(o));
             self.core.summoning.again = Some(crate::processor::SummonOffer {
@@ -3992,15 +3996,6 @@ impl Duel {
             {
                 return;
             }
-        }
-        if self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
-            // their player arranges them (md A83)
-            self.proc.emplace(crate::processor::Unit::ArrangeSet {
-                player: tp,
-                cards,
-                order: Vec::new(),
-            });
-            return;
         }
         let mut ms = cards.clone();
         for i in (1..ms.len()).rev() {

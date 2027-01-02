@@ -145,8 +145,9 @@ impl Duel {
         }
     }
 
-    /// The effects of `player` that wait for `phase`.
-    fn waiting_effects(&mut self, phase: u32, player: Player) -> Vec<Waiting> {
+    /// The effects of `player` that wait for `phase`, or with `start` only those at the start of it. The conditions of
+    /// the others are not looked at then.
+    fn waiting_effects(&mut self, phase: u32, player: Player, start: bool) -> Vec<Waiting> {
         let event = self.core.triggers.nil_event.event_code;
         let nil_event = self.core.triggers.nil_event.clone();
         let mut out = Vec::new();
@@ -159,6 +160,7 @@ impl Duel {
                 // None is offered after the discard down to the hand limit, as upstream.
                 if optional
                     && (self.core.adjust.hand_adjusted || self.in_phase_window(phase, effect))
+                    || start && !self.at_start(phase, effect)
                 {
                     continue;
                 }
@@ -174,7 +176,8 @@ impl Duel {
         }
         let applied: Vec<EffectId> = self.field.effects.continuous.range(event);
         for effect in applied {
-            if self.effect_handler_player(effect) == player.id()
+            if (!start || self.at_start(phase, effect))
+                && self.effect_handler_player(effect) == player.id()
                 && self.effect_is_activateable(effect, player.id(), &nil_event, [false; 5])
             {
                 out.push(Waiting {
@@ -184,7 +187,11 @@ impl Duel {
                 });
             }
         }
-        for effect in self.control_ending(phase, player) {
+        let ending = self.control_ending(phase, player);
+        for effect in ending {
+            if start && !self.at_start(phase, effect) {
+                continue;
+            }
             out.push(Waiting {
                 effect,
                 optional: false,
@@ -225,10 +232,7 @@ impl Duel {
     ) -> Flow {
         let tp = self.infos.turn_player;
         for player in [tp, tp.opponent()] {
-            let mut waiting = self.waiting_effects(phase, player);
-            if ask.start {
-                waiting.retain(|w| self.at_start(phase, w.effect));
-            }
+            let mut waiting = self.waiting_effects(phase, player, ask.start);
             waiting.retain(|w| {
                 let declined = |code| ask.declined.contains(&(player, code));
                 !w.trigger
@@ -270,7 +274,7 @@ impl Duel {
 
     /// Tells that an effect of `player` waits for the phase whose window opens. One the player declined still counts.
     pub(crate) fn tell_waiting(&mut self, phase: u32, player: Player, ask: &PhaseAsk) {
-        let waits = (self.waiting_effects(phase, player).iter())
+        let waits = (self.waiting_effects(phase, player, false).iter())
             .any(|w| w.optional || !w.trigger || !ask.asked.contains(&self.asked_key(w.effect)));
         if waits {
             emit!(self, |w| {

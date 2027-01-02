@@ -3788,7 +3788,7 @@ impl Duel {
             return false;
         };
         let picked = |x: &(u32, EffectId)| {
-            let d = &self.effects[x.1.0 as usize];
+            let d = &self.effects[x.1 .0 as usize];
             (u64::from(d.kind) & PICKED != 0).then_some((x.1, d))
         };
         let equipped = |by: Option<CardId>| {
@@ -3809,8 +3809,7 @@ impl Duel {
             .map(|x| x.0)
             .collect();
         let evt = TEvent::default();
-        (of_materials.into_iter())
-            .any(|e| self.effect_is_condition_check(e, player.id(), &evt))
+        (of_materials.into_iter()).any(|e| self.effect_is_condition_check(e, player.id(), &evt))
     }
 
     /// The entries of `MSG_EFFECTS_CLOSED` for a prompt that offers `effects`.

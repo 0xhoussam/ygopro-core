@@ -1669,10 +1669,10 @@ fn the_effect_of_a_placed_card_is_chosen_there() {
     ignore = "creates a Lua state: Miri cannot execute the C Lua library"
 )]
 fn a_question_with_one_answer_is_not_asked() {
-    let asked = |question: &str| {
+    let asked_in = |place: &str, question: &str| {
         let script = format!(
             "effect(c0,{},0,{},9,function(e)
-                 e:SetOperation(function(e,tp) {question} used = 1 end)
+                 {place}
              end)",
             c::EFFECT_TYPE_IGNITION,
             c::LOCATION_MZONE
@@ -1681,10 +1681,23 @@ fn a_question_with_one_answer_is_not_asked() {
         assert_eq!(d.script_global_integer("used").unwrap(), 1, "{question}");
         of_kinds(&log, &[c::MSG_SELECT_OPTION, c::MSG_ANNOUNCE_NUMBER]).len()
     };
+    let asked = |question: &str| {
+        let place = format!("e:SetOperation(function(e,tp) {question} used = 1 end)");
+        asked_in(&place, question)
+    };
     assert_eq!(asked("assert(Duel.SelectOption(tp,20)==0)"), 0);
-    assert_eq!(asked("assert(Duel.AnnounceNumber(tp,4)==4)"), 1);
+    assert_eq!(asked("assert(Duel.AnnounceNumber(tp,4)==4)"), 0);
     assert_eq!(asked("Duel.SelectOption(tp,20,30)"), 1);
     assert_eq!(asked("Duel.AnnounceNumber(tp,4,5)"), 1);
+    // the number of a cost, while the effect is activated, is asked for all the same (md A83)
+    let number = "assert(Duel.AnnounceNumber(tp,4)==4)";
+    let target = format!(
+        "e:SetTarget(function(e,tp,eg,ep,ev,re,r,rp,chk)
+             if chk==0 then return true end {number}
+         end)
+         e:SetOperation(function() used = 1 end)"
+    );
+    assert_eq!(asked_in(&target, number), 1);
     let closed = "Duel.MdOptions(20,30|1<<62) Duel.SelectOption(tp,20)";
     assert_eq!(asked(closed), 1);
 }

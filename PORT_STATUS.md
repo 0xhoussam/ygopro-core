@@ -161,6 +161,7 @@ is created, via the `emit!` macro, and at the end of `process`; `Card::stat_repo
 | A monster that is also a Trap cannot be turned face-down by a player who cannot Set Spells/Traps (17852, 17851, md A99) | `a_trap_monster_is_not_turned_down_by_a_player_who_cannot_set_traps` |
 | After an effect that ends the Main Phase "when" effects miss the timing, "if" and forced ones are activated in the next phase (16680, 16682, md A99) | `triggers_wait_for_the_phase_after_an_ended_main_phase` |
 | The effect of a Trap Monster counts as a monster effect only, also while it is checked whether it can be activated (16130, md A99) | `the_effect_of_a_trap_monster_is_no_trap_effect` |
+| An "if" effect of a Set Continuous Trap used with its activation also answers what happened earlier in the ended chain, once for all of it (15763, md A99) | `a_set_continuous_trap_answers_what_happened_in_the_chain` |
 | "Macro Cosmos" or "Banisher of the Light" leaving together with other cards banishes none of them (14592, 22222, 6175): already so upstream | `a_banisher_that_leaves_together_banishes_nothing` |
 
 `EFFECT_UNSTOPPABLE_ATTACK` (code 404, a single effect) is now admitted by the effect-support gate (its consumers in battle were

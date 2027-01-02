@@ -5012,3 +5012,43 @@ fn the_effect_of_a_trap_monster_is_no_trap_effect() {
         assert_eq!(ran(&mut d), want, "{barred}: {:?} {log:?}", d.error());
     }
 }
+
+/// An "if" effect of a Set Continuous Trap is used with the activation of the card after a chain, about all that happened in it
+/// (Konami Q&A 15763, md A99); a "when" effect only about the last thing.
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_set_continuous_trap_answers_what_happened_in_the_chain() {
+    for (delay, want) in [(0x1_0000, 102), (0, 101)] {
+        let script = format!(
+            "ran = 0
+             local a = Effect.CreateEffect(c0); a:SetType({activate}); a:SetCode({free}); c0:RegisterEffect(a)
+             effect(c0, {trigger}, {code}, {sz}, 1, function(e)
+                 e:SetProperty({delay}); e:SetOperation(function(_, _, eg) ran = ran + 100 + #eg end)
+             end)
+             effect(c1, {ignition}, 0, {mz}, 1, function(e)
+                 e:SetCountLimit(1); e:SetOperation(function()
+                     Duel.SendtoGrave(c2, {reason}); Duel.BreakEffect(); Duel.SendtoGrave(c3, {reason})
+                 end)
+             end)",
+            activate = c::EFFECT_TYPE_ACTIVATE,
+            free = c::EVENT_FREE_CHAIN,
+            trigger = c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_TRIGGER_O,
+            code = c::EVENT_TO_GRAVE,
+            sz = c::LOCATION_SZONE,
+            mz = c::LOCATION_MZONE,
+            ignition = c::EFFECT_TYPE_IGNITION,
+            reason = c::REASON_EFFECT,
+        );
+        let cards = [
+            (LASTING_TRAP, Location::SZONE, 0),
+            (11, Location::MZONE, 0),
+            (12, Location::MZONE, 1),
+            (13, Location::MZONE, 2),
+        ];
+        let (log, mut d) = original_run(&cards, &script, "", &[-1, -1, 5, -1, 0, 1]);
+        assert_eq!(ran(&mut d), want, "{delay}: {:?} {log:?}", d.error());
+    }
+}

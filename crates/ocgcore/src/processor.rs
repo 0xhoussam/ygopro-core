@@ -5387,6 +5387,52 @@ impl Duel {
         }
     }
 
+    /// The events the effect `fe` of a Continuous Trap can be used about with the card's activation. Fork (md A99): an "if"
+    /// effect (`EFFECT_FLAG_DELAY`) also answers what happened earlier in the chain that just ended (Konami Q&A 15763), once,
+    /// about the cards of all those events.
+    fn cteffect_answers(
+        &mut self,
+        fe: crate::ids::EffectId,
+        code: u32,
+        player: u8,
+    ) -> Vec<crate::chain::TEvent> {
+        let events = self.cteffect_events(code);
+        let delayed = self.effects[fe.0 as usize].flag[0] & crate::chain::eflag::DELAY != 0;
+        if !delayed || !self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
+            return events;
+        }
+        let mut all: Vec<crate::chain::TEvent> = Vec::new();
+        let earlier = self.events.full_event.clone();
+        for ev in earlier.into_iter().chain(events) {
+            if ev.event_code == code
+                && !all.iter().any(|other| other.global_id == ev.global_id)
+                && self.effect_is_activateable(fe, player, &ev, [false, false, false, false, true])
+            {
+                all.push(ev);
+            }
+        }
+        if all.len() < 2 {
+            return all;
+        }
+        let mut cards: Vec<CardId> = Vec::new();
+        for ev in &all {
+            for card in ev
+                .event_cards
+                .map(|g| self.groups[g.0 as usize].container.clone())
+                .unwrap_or_default()
+            {
+                if !cards.contains(&card) {
+                    cards.push(card);
+                }
+            }
+        }
+        all.truncate(1);
+        if !cards.is_empty() {
+            all[0].event_cards = Some(self.new_event_group(cards));
+        }
+        all
+    }
+
     /// The trigger and quick effects (in range) on the handler's field-effect list, keyed by event code.
     fn cteffect_candidates(&self, e: crate::ids::EffectId) -> Vec<(u32, crate::ids::EffectId)> {
         let handler = self
@@ -5453,7 +5499,7 @@ impl Duel {
             self.core.selection.select_options.clear();
         }
         for (code, fe) in self.cteffect_candidates(e) {
-            for ev in self.cteffect_events(code) {
+            for ev in self.cteffect_answers(fe, code, player) {
                 if self.get_cteffect_evt(fe, player, &ev, store) && !store {
                     return true;
                 }
@@ -5470,7 +5516,7 @@ impl Duel {
         for (code, fe) in self.cteffect_candidates(e) {
             let free = u64::from(code) == c::EVENT_FREE_CHAIN
                 || code == (c::EVENT_PHASE | u64::from(self.infos.phase)) as u32;
-            for ev in self.cteffect_events(code) {
+            for ev in self.cteffect_answers(fe, code, player) {
                 if self.get_cteffect_evt(fe, player, &ev, false)
                     && (!free
                         || u64::from(code) != c::EVENT_FREE_CHAIN

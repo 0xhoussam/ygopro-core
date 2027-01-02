@@ -140,7 +140,7 @@ is created, via the `emit!` macro, and at the end of `process`; `Card::stat_repo
 | "Can attack all Defense Position monsters once each" ends when the attacked one is in Attack Position by the damage calculation (18264, md A95) | none yet |
 | Effect damage: who takes it is settled first, only that player can gain LP instead (14686, md A95) | `a_reflected_damage_heals_only_who_would_take_it` |
 | A monster whose Flip Summon was negated is destroyed on the field: its "destroyed on the field" effects are activated (md A95) | replay against the original |
-| A forced field trigger with `EFFECT_FLAG_DELAY` is activated once for all its events of a chain, with all their cards (18253, md A96) | `a_forced_trigger_joins_the_events_of_a_chain` |
+| A forced field trigger with `EFFECT_FLAG_DELAY` is activated once for all its events of a chain, with all their cards (18253, md A96) | `a_trigger_joins_the_events_of_a_chain` |
 | A monster an effect took off the field after damage calculation has no "end of the Damage Step" effect (23430, md A96) | none yet |
 | `Duel.GetLocationCount` for the whole Monster Zone asks the "must use this zone" effects with `LOCATION_REASON_COUNT` added (24317, 24318, md A96) | none yet |
 | A monster stays the attacking one until the chain is resolved, also under a "cannot attack" effect applied in it (24306, md A96) | none yet |

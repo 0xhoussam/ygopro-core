@@ -2324,13 +2324,13 @@ impl Duel {
         if !forced && range & c::LOCATION_HAND == 0 && !act {
             return;
         }
-        // Fork (md A96): a forced effect with `EFFECT_FLAG_DELAY` is activated once after the chain, about the cards of all its
-        // events (Konami Q&A 18253); without the flag once for each event
-        if forced
+        // Fork (md A96, A99): an effect with `EFFECT_FLAG_DELAY` is activated once after the chain, about the cards of all its
+        // events (Konami Q&A 18253, and 17438 for an optional one); without the flag once for each event
+        if act
             && flags & eflag::DELAY != 0
             && u64::from(ev.event_code) != c::EVENT_CHAINING
             && self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
-            && self.join_forced_trigger(e, ev)
+            && self.join_trigger(e, ev, forced, was_just_sent)
         {
             return;
         }
@@ -2371,23 +2371,34 @@ impl Duel {
     }
 
     /// Adds the cards of `ev` to the trigger `e` that an earlier event already put in the queue; false if there is none.
-    fn join_forced_trigger(&mut self, e: EffectId, ev: &TEvent) -> bool {
+    fn join_trigger(&mut self, e: EffectId, ev: &TEvent, forced: bool, just_sent: bool) -> bool {
+        let handler = self
+            .effect_get_handler(e)
+            .expect("a field trigger has a handler");
+        let by_player = self.effects[e.0 as usize].flag[0] & eflag::EVENT_PLAYER != 0;
+        let related = &self.cards[handler.0 as usize].relate_effect;
+        // an effect in the hand also waits for events that did not meet its condition: those are not joined
+        let waiting = |ch: &Chain| {
+            ch.triggering_effect == e
+                && ch.evt.event_code == ev.event_code
+                && ch.was_just_sent == just_sent
+                && (!by_player || ch.evt.event_player == ev.event_player)
+                && (forced || related.contains(&(e, ch.chain_id)))
+        };
         let t = &self.core.triggers;
-        let waiting = |q: &[Chain]| {
-            q.iter()
-                .position(|ch| ch.triggering_effect == e && ch.evt.event_code == ev.event_code)
-        };
-        let (late, at) = match (waiting(&t.new_fchain), waiting(&t.new_fchain_b)) {
-            (Some(at), _) => (false, at),
-            (None, Some(at)) => (true, at),
-            (None, None) => return false,
-        };
-        let first = if late {
-            t.new_fchain_b[at].evt.event_cards
+        let queues = if forced {
+            [&t.new_fchain, &t.new_fchain_b]
         } else {
-            t.new_fchain[at].evt.event_cards
+            [&t.new_ochain, &t.new_ochain_b]
         };
-        let (Some(first), Some(more)) = (first, ev.event_cards) else {
+        let found = queues
+            .iter()
+            .enumerate()
+            .find_map(|(late, q)| q.iter().position(|ch| waiting(ch)).map(|at| (late, at)));
+        let Some((late, at)) = found else {
+            return false;
+        };
+        let (Some(first), Some(more)) = (queues[late][at].evt.event_cards, ev.event_cards) else {
             return true;
         };
         let mut cards = self.groups[first.0 as usize].container.clone();
@@ -2398,10 +2409,11 @@ impl Duel {
         }
         let joined = self.new_event_group(cards);
         let t = &mut self.core.triggers;
-        let queue = if late {
-            &mut t.new_fchain_b
-        } else {
-            &mut t.new_fchain
+        let queue = match (forced, late) {
+            (true, 0) => &mut t.new_fchain,
+            (true, _) => &mut t.new_fchain_b,
+            (false, 0) => &mut t.new_ochain,
+            (false, _) => &mut t.new_ochain_b,
         };
         queue[at].evt.event_cards = Some(joined);
         true

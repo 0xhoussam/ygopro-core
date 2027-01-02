@@ -4670,18 +4670,25 @@ fn a_reflected_damage_heals_only_who_would_take_it() {
     }
 }
 
-/// A forced effect with `EFFECT_FLAG_DELAY` is activated once for two Summons of one chain, about both monsters; without the
-/// flag twice (Konami Q&A 18253, md A96).
+/// An effect with `EFFECT_FLAG_DELAY` is activated once for two events of one chain, about both monsters; a forced one without
+/// the flag twice (Konami Q&A 18253, md A96; 17438 for an optional one, in the Monster Zone or the hand, md A99).
 #[test]
 #[cfg_attr(
     miri,
     ignore = "creates a Lua state: Miri cannot execute the C Lua library"
 )]
-fn a_forced_trigger_joins_the_events_of_a_chain() {
-    for (delay, want) in [(0, 101 + 101), (0x1_0000, 102)] {
+fn a_trigger_joins_the_events_of_a_chain() {
+    let (must, may) = (c::EFFECT_TYPE_TRIGGER_F, c::EFFECT_TYPE_TRIGGER_O);
+    let (mz, hand) = (c::LOCATION_MZONE, c::LOCATION_HAND);
+    for (kind, from, delay, first, want) in [
+        (must, mz, 0, -1, 101 + 101),
+        (must, mz, 0x1_0000, -1, 102),
+        (may, mz, 0x1_0000, 1, 102),
+        (may, hand, 0x1_0000, 0, 102),
+    ] {
         let script = format!(
             "ran = 0
-             effect(c0, {trigger}, {code}, {mz}, 1, function(e)
+             effect(c3, {trigger}, {code}, {from}, 1, function(e)
                  e:SetProperty({delay}); e:SetOperation(function(_, _, eg) ran = ran + 100 + #eg end)
              end)
              effect(c0, {ignition}, 0, {mz}, 1, function(e)
@@ -4689,19 +4696,32 @@ fn a_forced_trigger_joins_the_events_of_a_chain() {
                      Duel.SendtoGrave(c1, {reason}); Duel.BreakEffect(); Duel.SendtoGrave(c2, {reason})
                  end)
              end)",
-            trigger = c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_TRIGGER_F,
+            trigger = c::EFFECT_TYPE_FIELD | kind,
             code = c::EVENT_TO_GRAVE,
             ignition = c::EFFECT_TYPE_IGNITION,
-            mz = c::LOCATION_MZONE,
             reason = c::REASON_EFFECT,
         );
         let cards = [
             (10, Location::MZONE, 0),
             (11, Location::MZONE, 1),
             (12, Location::MZONE, 2),
+            (
+                13,
+                if from == mz {
+                    Location::MZONE
+                } else {
+                    Location::HAND
+                },
+                if from == mz { 3 } else { 0 },
+            ),
         ];
-        let (log, mut d) = original_run(&cards, &script, "", &[5, -1, -1, 0, 0, 0]);
-        assert_eq!(ran(&mut d), want, "{delay}: {:?} {log:?}", d.error());
+        let (log, mut d) = original_run(&cards, &script, "", &[5, first, -1, 0, 0, 0]);
+        assert_eq!(
+            ran(&mut d),
+            want,
+            "{kind} {from} {delay}: {:?} {log:?}",
+            d.error()
+        );
     }
 }
 

@@ -4517,6 +4517,83 @@ fn rulings_about_banishing_immunity_atk_and_control() {
     assert_eq!(ran(&mut d), 63, "{:?}", d.error());
 }
 
+/// A victory by a card's effect is settled before the LP that reached 0 in the same effect (Konami Q&A 233 and 6184), and a
+/// continuous effect that must be applied comes before one its player may leave out (Q&A 7516) (md A101).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_win_by_effect_beats_lp_and_forced_effects_beat_optional_ones() {
+    let script = format!(
+        "ran = 0
+         local function watch(card, code, number, flag, flag2, what)
+             effect(card, {watching}, code, {mz}, number, function(e) e:SetProperty(flag, flag2); e:SetOperation(what) end)
+         end
+         watch(c1, {solving}, 1, 0, {optional}, function() ran = ran * 10 + 1 end)
+         watch(c1, {solving}, 2, 0, 0, function() ran = ran * 10 + 2 end)
+         watch(c1, {damage}, 3, {delay}, 0, function() Duel.Win(0, 0x10) end)
+         effect(c0, {ignition}, 0, {mz}, 9, function(e)
+             e:SetCountLimit(1); e:SetOperation(function() Duel.Damage(0, 8000, 0x40) end)
+         end)",
+        watching = c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_CONTINUOUS,
+        solving = c::EVENT_CHAIN_SOLVING,
+        damage = c::EVENT_DAMAGE,
+        optional = crate::chain::eflag::FLAG2_MD_OPTIONAL,
+        delay = crate::chain::eflag::DELAY,
+        ignition = c::EFFECT_TYPE_IGNITION,
+        mz = c::LOCATION_MZONE,
+    );
+    let cards = [(10, Location::MZONE, 0), (11, Location::MZONE, 1)];
+    let (log, mut d) = original_run(&cards, &script, "", &[5]);
+    assert_eq!(ran(&mut d), 21);
+    let chain = log.iter().position(|f| u64::from(f[0]) == c::MSG_CHAINING);
+    let won = log[chain.unwrap()..]
+        .iter()
+        .find(|f| u64::from(f[0]) == c::MSG_WIN);
+    assert_eq!(won.unwrap()[..], [c::MSG_WIN as u8, 0, 0x10]);
+}
+
+/// What the cost of a monster's own Special Summon made illegal is destroyed before that monster arrives (Konami Q&A 7970,
+/// md A101).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_summoning_cost_destroys_before_the_monster_arrives() {
+    let script = format!(
+        "ran = 0; paid = false
+         local own = Effect.CreateEffect(c1); own:SetType({single}); own:SetCode({selfdes}); own:SetProperty({range})
+         own:SetRange({mz}); own:SetCondition(function() return paid end); c1:RegisterEffect(own)
+         effect(c2, {field}, {proc}, {hand}, 1, function(e)
+             e:SetProperty({uncopyable}); e:SetCondition(function(e, c) return true end)
+             e:SetOperation(function() paid = true end)
+         end)
+         effect(c0, {watching}, {destroyed}, {mz}, 2, function(e)
+             e:SetOperation(function() ran = c2:IsLocation({hand}) and 1 or 2 end)
+         end)",
+        single = c::EFFECT_TYPE_SINGLE,
+        selfdes = c::EFFECT_SELF_DESTROY,
+        range = crate::chain::eflag::SINGLE_RANGE,
+        field = c::EFFECT_TYPE_FIELD,
+        proc = c::EFFECT_SPSUMMON_PROC,
+        uncopyable = 0x40000,
+        watching = c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_CONTINUOUS,
+        destroyed = c::EVENT_DESTROYED,
+        mz = c::LOCATION_MZONE,
+        hand = c::LOCATION_HAND,
+    );
+    let cards = [
+        (10, Location::MZONE, 0),
+        (11, Location::MZONE, 1),
+        (12, Location::HAND, 0),
+    ];
+    let (_, mut d) = original_run(&cards, &script, "", &[1, 1]);
+    assert_eq!(ran(&mut d), 1);
+    assert_eq!(u64::from(d.cards[2].location), c::LOCATION_MZONE);
+}
+
 /// A Trap Monster that returns from a temporary banishment is no monster anymore and leaves at once, but "this card is
 /// destroyed while ..." still sees it (Konami Q&A 10921, md A98).
 #[test]

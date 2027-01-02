@@ -458,6 +458,14 @@ impl Duel {
                 self.core.adjust.overdraw = [false; 2];
             }
         }
+        // Fork (md A101): a victory by a card's effect is settled before the LP that reached 0 in the same effect (Konami Q&A 233
+        // and 6184)
+        if rea == 1
+            && self.core.adjust.win_player != 5
+            && self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+        {
+            winp = 5;
+        }
         if winp != 5 {
             emit!(self, |w| {
                 w.u8(c::MSG_WIN as u8).u8(winp).u8(rea);

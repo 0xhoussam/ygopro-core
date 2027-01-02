@@ -56,6 +56,8 @@ pub(crate) mod eflag {
     pub const FLAG2_CHECK_SIMULTANEOUS: u32 = 0x0004;
     /// Fork (md A100): activated once for each event of a chain, also with `DELAY` (Konami Q&A 11846)
     pub const FLAG2_MD_EACH_EVENT: u32 = 0x2000_0000;
+    /// Fork (md A101): a continuous effect its player may leave out; those that must be applied come first (Konami Q&A 7516).
+    pub const FLAG2_MD_OPTIONAL: u32 = 0x0800_0000;
     /// Fork (md A100): the value function only computes, so it may be asked at any time.
     pub const FLAG2_MD_PURE_VALUE: u32 = 0x1000_0000;
     pub const FLAG2_FORCE_ACTIVATE_LOCATION: u32 = 0x4000_0000;
@@ -2184,6 +2186,11 @@ impl Duel {
                     self.core.triggers.delayed_quick_tmp.push((e, ev.clone()));
                 }
             }
+        }
+        for list in [&mut tp, &mut ntp] {
+            list.sort_by_key(|ch| {
+                self.effects[ch.triggering_effect.0 as usize].flag[1] & eflag::FLAG2_MD_OPTIONAL != 0
+            });
         }
         for ch in tp.drain(..).chain(ntp.drain(..)) {
             self.core.chains.sub_solving_continuous.push(ch);

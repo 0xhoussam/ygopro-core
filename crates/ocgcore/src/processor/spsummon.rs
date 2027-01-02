@@ -1392,6 +1392,12 @@ impl Duel {
                 Flow::Next
             }
             SpSummonRuleStep::Materials => {
+                // Fork (md A101): what the cost made illegal is destroyed before the monster arrives (Konami Q&A 7970)
+                if self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+                    && u64::from(self.cards[target.0 as usize].location) != c::LOCATION_EXTRA
+                {
+                    self.adjust_self_destroy_set();
+                }
                 self.core.selection.must_use_mats = None;
                 self.core.selection.only_use_mats = None;
                 let proc = proc_effect.expect("a procedure was chosen");

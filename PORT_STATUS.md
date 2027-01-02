@@ -139,6 +139,7 @@ is created, via the `emit!` macro, and at the end of `process`; `Card::stat_repo
 | "When this card leaves the field" of a monster used as an Equip Spell is the effect of a Spell (16312, md A95) | `a_monster_equipped_as_a_spell_leaves_as_a_spell` |
 | "Can attack all Defense Position monsters once each" ends when the attacked one is in Attack Position by the damage calculation (18264, md A95) | none yet |
 | Effect damage: who takes it is settled first, only that player can gain LP instead (14686, md A95) | `a_reflected_damage_heals_only_who_would_take_it` |
+| A monster whose Flip Summon was negated is destroyed on the field: its "destroyed on the field" effects are activated (md A95) | replay against the original |
 | "Macro Cosmos" or "Banisher of the Light" leaving together with other cards banishes none of them (14592, 22222, 6175): already so upstream | `a_banisher_that_leaves_together_banishes_nothing` |
 
 `EFFECT_UNSTOPPABLE_ATTACK` (code 404, a single effect) is now admitted by the effect-support gate (its consumers in battle were

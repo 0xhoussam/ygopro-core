@@ -5887,8 +5887,10 @@ impl Duel {
                 .summon_player
                 .map_or(crate::chain::PLAYER_NONE, |p| p.id());
             k.status &= !(c::STATUS_SUMMONING as u32);
-            k.md_flip_summoning = false;
-            k.status |= c::STATUS_SUMMON_DISABLED as u32;
+            // Fork (md A95): a monster being Flip Summoned was on the field all the time, and is destroyed there
+            if !std::mem::take(&mut k.md_flip_summoning) {
+                k.status |= c::STATUS_SUMMON_DISABLED as u32;
+            }
             const SUMMON_TYPE_PENDULUM: u32 = 0x4a00_0000;
             if k.summon_type & SUMMON_TYPE_PENDULUM != SUMMON_TYPE_PENDULUM {
                 k.status &= !(c::STATUS_PROC_COMPLETE as u32);

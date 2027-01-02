@@ -3444,3 +3444,89 @@ fn a_card_back_in_the_deck_does_not_trigger() {
         assert_eq!(ran(&mut d), want, "{to} {code}: {:?}", d.error());
     }
 }
+
+/// The order of a battle's damage (Konami Q&A 15393): an LP gain is decided before the damage becomes 0 (Muscle
+/// Medic, Dark Flare Swordsman), and a condition on the damage reads the damage of this battle (Marincess Crown Tail).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn battle_damage_is_gained_before_it_is_avoided_and_its_amount_can_be_read() {
+    let lp_change = |effects: &str| {
+        let card = |owner, code, location, sequence, position| NewCard {
+            team: owner,
+            duelist: 0,
+            controller: owner,
+            code,
+            location,
+            sequence,
+            position,
+        };
+        let (one, two) = (Player::One, Player::Two);
+        let mut b = Duel::builder(Data)
+            .seed([1, 2, 3, 4])
+            .flags(c::DUEL_MD_CHAIN_EFFECT | c::DUEL_ATTACK_FIRST_TURN)
+            .card(card(one, 1, Location::MZONE, 0, Position::FACEUP_ATTACK))
+            .card(card(two, 5, Location::GRAVE, 0, Position::FACEUP_ATTACK));
+        for (player, s) in (0..8).flat_map(|s| [(one, s), (two, s)]) {
+            let down = Position::FACEDOWN_DEFENSE;
+            b = b.card(card(player, 3, Location::DECK, s, down));
+        }
+        let mut d = b.build().unwrap();
+        for (i, name) in [(0, "c0"), (1, "c1")] {
+            let h = d.cards[i].lua.clone();
+            d.lua_mut().set_global_object(name, &h);
+        }
+        let script = format!(
+            "local a = Effect.CreateEffect(c0); a:SetType({}); a:SetCode({}); a:SetValue(1000); c0:RegisterEffect(a)
+             function lasting(code, value, condition)
+               local e = Effect.CreateEffect(c1); e:SetType({}); e:SetCode(code); e:SetProperty({})
+               e:SetTargetRange(0, 1); e:SetValue(value)
+               if condition then e:SetCondition(condition) end
+               Duel.RegisterEffect(e, 0)
+             end
+             function damage() return Duel.GetBattleDamage(1) end
+             {effects}",
+            c::EFFECT_TYPE_SINGLE,
+            c::EFFECT_UPDATE_ATTACK,
+            c::EFFECT_TYPE_FIELD,
+            0x800,
+        );
+        assert!(d.load_script("=t", script.as_bytes()), "{:?}", d.error());
+        let before = i64::from(d.field.players[1].lp);
+        d.start();
+        let mut attacked = false;
+        for _ in 0..200 {
+            let status = d.process();
+            let mut last = 0;
+            for f in crate::wire::frames(&d.take_messages()).unwrap() {
+                last = u64::from(f[0]);
+                attacked |= last == c::MSG_BATTLE;
+            }
+            if status == crate::Status::Awaiting {
+                let answer: i32 = match last {
+                    c::MSG_SELECT_BATTLECMD if attacked => break,
+                    c::MSG_SELECT_IDLECMD => 6,
+                    c::MSG_SELECT_BATTLECMD => 1,
+                    _ => -1,
+                };
+                d.respond(&answer.to_le_bytes());
+            }
+        }
+        assert!(attacked, "{:?}", d.error());
+        i64::from(d.field.players[1].lp) - before
+    };
+    let (avoid, gain) = (c::EFFECT_AVOID_BATTLE_DAMAGE, c::EFFECT_REVERSE_DAMAGE);
+    let full = -lp_change("");
+    assert_eq!(full, 1000);
+    assert_eq!(lp_change(&format!("lasting({avoid}, 1)")), 0);
+    assert_eq!(
+        lp_change(&format!("lasting({avoid}, 1) lasting({gain}, 1)")),
+        full
+    );
+    for (limit, want) in [("> 0", 0), ("<= 0", -full)] {
+        let only = format!("lasting({avoid}, 1, function() return damage() {limit} end)");
+        assert_eq!(lp_change(&only), want, "{limit}");
+    }
+}

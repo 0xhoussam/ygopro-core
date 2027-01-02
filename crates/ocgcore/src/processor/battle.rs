@@ -2525,7 +2525,7 @@ impl Duel {
                     let tp = self.infos.turn_player.id();
                     for p in [tp, 1 - tp] {
                         let amount = self.core.battle.battle_damage[usize::from(p)];
-                        if amount == 0 {
+                        if amount == 0 || self.core.battle.battle_gain[usize::from(p)] {
                             continue;
                         }
                         let rc = reason_card.expect("damage has a reason card");
@@ -3113,6 +3113,8 @@ impl Duel {
         let mut bd = [false; 2];
         let mut pierce = false;
         let mut dmg = [0u32; 2];
+        self.core.battle.battle_damage = dmg;
+        self.core.battle.battle_gain = [false; 2];
         if self.cards[attacker.0 as usize].position & c::POS_FACEUP_DEFENSE as u32 != 0 {
             if let Some(e) =
                 self.card_is_affected_by_effect(attacker, c::EFFECT_DEFENSE_ATTACK as u32)
@@ -3250,6 +3252,7 @@ impl Duel {
                         also[1 - pd_us] = true;
                     }
                     self.apply_reflect_also(both, damp, pa, reflect, also, &mut dmg);
+                    let gain = self.battle_damage_reversed(dmg, attacker);
                     let mut changes = self.card_filter_effect(
                         attacker,
                         c::EFFECT_CHANGE_BATTLE_DAMAGE as u32,
@@ -3263,7 +3266,8 @@ impl Duel {
                     changes.extend(self.filter_player_effect(pa, c::EFFECT_CHANGE_BATTLE_DAMAGE));
                     changes
                         .extend(self.filter_player_effect(1 - pa, c::EFFECT_CHANGE_BATTLE_DAMAGE));
-                    self.apply_damage_changes(changes, attacker, &mut dmg);
+                    self.apply_damage_changes(changes, attacker, gain, &mut dmg);
+                    self.core.battle.battle_damage = dmg;
                     if self
                         .card_is_affected_by_effect(attacker, c::EFFECT_NO_BATTLE_DAMAGE as u32)
                         .is_some()
@@ -3278,7 +3282,10 @@ impl Duel {
                             .player_affected(pd, c::EFFECT_AVOID_BATTLE_DAMAGE)
                             .is_some()
                     {
-                        dmg[pd_us] = 0;
+                        if !gain[pd_us] {
+                            dmg[pd_us] = 0;
+                        }
+                        self.core.battle.battle_damage = dmg;
                     }
                     if self
                         .card_is_affected_by_effect(t, c::EFFECT_NO_BATTLE_DAMAGE as u32)
@@ -3294,7 +3301,10 @@ impl Duel {
                             .player_affected(1 - pd, c::EFFECT_AVOID_BATTLE_DAMAGE)
                             .is_some()
                     {
-                        dmg[1 - pd_us] = 0;
+                        if !gain[1 - pd_us] {
+                            dmg[1 - pd_us] = 0;
+                        }
+                        self.core.battle.battle_damage = dmg;
                     }
                     reason_card = Some(attacker);
                 }
@@ -3377,6 +3387,7 @@ impl Duel {
                 also[1 - damp] = true;
             }
             self.apply_reflect_also(both, damp, pa, reflect, also, &mut dmg);
+            let gain = self.battle_damage_reversed(dmg, rc);
             let mut changes =
                 self.card_filter_effect(rc, c::EFFECT_CHANGE_BATTLE_DAMAGE as u32, false);
             if let Some(d) = dam_card {
@@ -3390,7 +3401,8 @@ impl Duel {
             changes.extend(
                 self.filter_player_effect((1 - damp) as u8, c::EFFECT_CHANGE_BATTLE_DAMAGE),
             );
-            self.apply_damage_changes(changes, rc, &mut dmg);
+            self.apply_damage_changes(changes, rc, gain, &mut dmg);
+            self.core.battle.battle_damage = dmg;
             if self
                 .card_is_affected_by_effect(rc, c::EFFECT_NO_BATTLE_DAMAGE as u32)
                 .is_some()
@@ -3402,7 +3414,10 @@ impl Duel {
                     .player_affected(damp as u8, c::EFFECT_AVOID_BATTLE_DAMAGE)
                     .is_some()
             {
-                dmg[damp] = 0;
+                if !gain[damp] {
+                    dmg[damp] = 0;
+                }
+                self.core.battle.battle_damage = dmg;
             }
             if dam_card.is_some_and(|d| {
                 self.card_is_affected_by_effect(d, c::EFFECT_NO_BATTLE_DAMAGE as u32)
@@ -3414,7 +3429,10 @@ impl Duel {
                 .player_affected((1 - damp) as u8, c::EFFECT_AVOID_BATTLE_DAMAGE)
                 .is_some()
             {
-                dmg[1 - damp] = 0;
+                if !gain[1 - damp] {
+                    dmg[1 - damp] = 0;
+                }
+                self.core.battle.battle_damage = dmg;
             }
         }
         if dmg[0] == 0 && dmg[1] == 0 {
@@ -3424,6 +3442,38 @@ impl Duel {
         self.core.battle.battle_reason_card = reason_card;
         self.core.battle.battle_damage_change = damchange;
         bd
+    }
+
+    /// Which player gains the battle damage `dmg` as LP ("Muscle Medic"): decided before the
+    /// damage becomes 0, half or another value, which then has nothing left to change (Konami Q&A
+    /// 15393: step 05 of the calculation, before 06 to 10; a doubled damage is step 01). Publishes
+    /// `dmg` for the values and conditions that read it.
+    fn battle_damage_reversed(&mut self, dmg: [u32; 2], reason_card: CardId) -> [bool; 2] {
+        use crate::effects::CArg;
+        self.core.battle.battle_damage = dmg;
+        let rp = self.cards[reason_card.0 as usize]
+            .controller
+            .map_or(crate::chain::PLAYER_NONE, |pl| pl.id());
+        let mut gain = [false; 2];
+        for p in 0..2u8 {
+            if dmg[usize::from(p)] == 0 {
+                continue;
+            }
+            for peff in self.filter_player_effect(p, c::EFFECT_REVERSE_DAMAGE) {
+                let args = [
+                    CArg::Effect(None),
+                    CArg::Int(c::REASON_BATTLE as i64),
+                    CArg::Int(i64::from(rp)),
+                    CArg::OptCard(Some(reason_card)),
+                ];
+                if self.effect_check_value_condition(peff, &args) {
+                    gain[usize::from(p)] = true;
+                    break;
+                }
+            }
+        }
+        self.core.battle.battle_gain = gain;
+        gain
     }
 
     /// The reflect / also / both rearrangement of `calculate_battle_damage` (`pa` is the turn player).
@@ -3479,6 +3529,7 @@ impl Duel {
         &mut self,
         mut changes: Vec<crate::ids::EffectId>,
         reason_card: CardId,
+        gain: [bool; 2],
         dmg: &mut [u32; 2],
     ) {
         use crate::effects::CArg;
@@ -3517,6 +3568,9 @@ impl Duel {
             let i = usize::from(p);
             if double_dam {
                 dmg[i] = dmg[i].wrapping_mul(2);
+            }
+            if gain[i] {
+                continue;
             }
             if half_dam {
                 dmg[i] /= 2;

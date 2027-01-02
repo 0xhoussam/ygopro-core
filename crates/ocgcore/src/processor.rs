@@ -1306,6 +1306,8 @@ pub(crate) struct BattleState {
     pub(crate) attack_cancelable: bool,
     /// Upstream: `core.battle.battle_damage`.
     pub(crate) battle_damage: [u32; 2],
+    /// Whose battle damage is an LP gain instead (md A86).
+    pub(crate) battle_gain: [bool; 2],
     /// The card `calculate_battle_damage` blames for the damage (upstream `Processors::BattleCommand::reason_card`).
     pub(crate) battle_reason_card: Option<crate::ids::CardId>,
     /// Upstream: the `damage_change_effect` of `calculate_battle_damage`, and the copy `BattleCommand` keeps in its argument.

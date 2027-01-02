@@ -105,6 +105,7 @@ is created, via the `emit!` macro, and at the end of `process`; `Card::stat_repo
 | Cards one effect placed face-down together (`Duel.SSet`, a Special Summon shown with `Duel.ConfirmCards`; not `Duel.ShuffleSetCard`) are arranged by their player, hint `HINT_MD_ARRANGE` (md A83, `DUEL_MD_CHAIN_EFFECT`) | `cards_placed_face_down_together_are_arranged` |
 | Quick and continuous effects may wait for `EVENT_BATTLE_CONFIRM` | `a_quick_effect_can_wait_for_the_time_before_damage_calculation` |
 | `effect::is_activateable` refuses a second copy of a card that only one can be controlled of (`check_unique_onfield`), as upstream; the check was missing | `a_second_copy_of_a_unique_card_cannot_be_activated` |
+| A value function asked about no particular monster (`Card.IsCanBeFusionMaterial()`, ...) gets nil for it, as upstream; the argument was left out | `a_monster_that_is_not_there_is_nil_for_a_value` |
 | `Card.IsPreviousLocation(LOCATION_PZONE)` looks at the previous Pendulum Zone, as upstream | none |
 
 `EFFECT_UNSTOPPABLE_ATTACK` (code 404, a single effect) is now admitted by the effect-support gate (its consumers in battle were

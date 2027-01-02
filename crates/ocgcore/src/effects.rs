@@ -1781,6 +1781,19 @@ impl Duel {
         out.unwrap_or_default()
     }
 
+    /// Upstream: `effect::get_value(card*, ..)`: a card that is not there is passed as nil.
+    pub(crate) fn effect_get_value_of_card(
+        &mut self,
+        effect_id: EffectId,
+        card: Option<CardId>,
+        extra: &[i64],
+    ) -> i64 {
+        let args: Vec<CArg> = std::iter::once(CArg::OptCard(card))
+            .chain(extra.iter().map(|&v| CArg::Int(v)))
+            .collect();
+        self.effect_get_value_args(effect_id, &args)
+    }
+
     /// `effect::get_value(paramcount)` for a mixed parameter list: `(effect, args...)`; the first result, 0 for none.
     pub(crate) fn effect_get_value_args(&mut self, effect_id: EffectId, args: &[CArg]) -> i64 {
         let e = &self.effects[effect_id.0 as usize];

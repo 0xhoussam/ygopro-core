@@ -1979,7 +1979,7 @@ impl Duel {
             return true;
         }
         for e in self.card_filter_effect(card, c::EFFECT_NONTUNER as u32, false) {
-            if self.effects[e.0 as usize].value == 0 || self.effect_get_value(e, scard, &[]) != 0 {
+            if self.effects[e.0 as usize].value == 0 || self.effect_get_value_of_card(e, scard, &[]) != 0 {
                 return true;
             }
         }
@@ -5094,7 +5094,7 @@ impl Duel {
         // `peffect->get_value(scard, n)` over every effect of `code`: whether any value is non-zero
         let any_value = |d: &mut Self, code: u64, extra: &[i64]| -> bool {
             for e in d.card_filter_effect(card, code as u32, false) {
-                if d.effect_get_value(e, scard, extra) != 0 {
+                if d.effect_get_value_of_card(e, scard, extra) != 0 {
                     return true;
                 }
             }
@@ -5126,7 +5126,7 @@ impl Duel {
                         return Some(
                             extra
                                 .into_iter()
-                                .any(|e| self.effect_get_value(e, scard, &[]) != 0),
+                                .any(|e| self.effect_get_value_of_card(e, scard, &[]) != 0),
                         );
                     }
                     true
@@ -5201,7 +5201,7 @@ impl Duel {
                             false,
                         )
                         .into_iter()
-                        .any(|e| self.effect_get_value(e, scard, &[]) != 0),
+                        .any(|e| self.effect_get_value_of_card(e, scard, &[]) != 0),
                     );
                 }
                 true

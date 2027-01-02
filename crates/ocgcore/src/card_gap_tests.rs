@@ -3230,3 +3230,30 @@ fn a_banished_token_does_not_return_to_the_field() {
         assert_eq!(here, back, "{:?}", d.error());
     }
 }
+
+/// Whether a card can be a material for no named monster: its value function gets nil for that monster, then the rest.
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_monster_that_is_not_there_is_nil_for_a_value() {
+    let script = format!(
+        "effect(c0,{},0,{},9,function(e)
+             e:SetOperation(function(e,tp)
+                 local e1=Effect.CreateEffect(c0)
+                 e1:SetType({})
+                 e1:SetCode({})
+                 e1:SetValue(function(e,c,sumtype) seen = (c==nil and type(sumtype)=='number') and 1 or 2 return 0 end)
+                 c0:RegisterEffect(e1)
+                 c0:IsCanBeFusionMaterial()
+             end)
+         end)",
+        c::EFFECT_TYPE_IGNITION,
+        c::LOCATION_MZONE,
+        c::EFFECT_TYPE_SINGLE,
+        c::EFFECT_CANNOT_BE_FUSION_MATERIAL,
+    );
+    let (_, mut d) = original_run(&[(11, Location::MZONE, 0)], &script, "", &[5]);
+    assert_eq!(d.script_global_integer("seen").unwrap(), 1);
+}

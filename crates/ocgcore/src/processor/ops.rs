@@ -873,6 +873,14 @@ impl Duel {
                     if count <= 0 {
                         to_grave = true;
                     }
+                    // Fork (md A94): a card that "Prohibition" names is not placed on the field (Konami Q&A 23805)
+                    let k = &self.cards[equip_card.0 as usize];
+                    if self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+                        && k.location != MZONE
+                        && k.status & c::STATUS_FORBIDDEN as u32 != 0
+                    {
+                        to_grave = true;
+                    }
                 }
                 if to_grave {
                     if u64::from(self.cards[equip_card.0 as usize].location) != c::LOCATION_GRAVE {

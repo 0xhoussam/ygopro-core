@@ -3639,6 +3639,7 @@ impl Duel {
                 half_dam = false;
             }
             let i = usize::from(p);
+            self.core.battle.md_fixed_damage[i] = None;
             if double_dam {
                 dmg[i] = dmg[i].wrapping_mul(2);
             }
@@ -3649,6 +3650,9 @@ impl Duel {
                 dmg[i] /= 2;
             }
             if dam_value >= 0 && dmg[i] > 0 {
+                if dam_value > 0 && self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
+                    self.core.battle.md_fixed_damage[i] = Some(dam_value as u32);
+                }
                 dmg[i] = dam_value as u32;
             }
         }

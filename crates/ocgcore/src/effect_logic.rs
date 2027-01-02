@@ -12,6 +12,7 @@ use crate::script::lua::Param;
 use crate::types::constants as c;
 
 pub(crate) mod flag {
+    pub const INITIAL: u32 = 0x0001;
     pub const FIELD_ONLY: u32 = 0x0008;
     pub const IGNORE_RANGE: u32 = 0x0020;
     pub const ABSOLUTE_TARGET: u32 = 0x0040;
@@ -974,6 +975,9 @@ impl Duel {
     /// Upstream: `effect::is_immuned(card)`: whether a cached immune effect of `card` protects it from `e`.
     pub(crate) fn effect_is_immuned(&mut self, e: EffectId, card: CardId) -> bool {
         for pe in self.cards[card.0 as usize].immune_effect.clone() {
+            if self.negation_was_first(e, pe) {
+                continue;
+            }
             if self.effect_is_available(pe)
                 && self.effects[pe.0 as usize].value != 0
                 && self.effect_check_value_condition(
@@ -988,6 +992,22 @@ impl Duel {
             }
         }
         false
+    }
+
+    /// Fork (md A94): a monster whose own text makes it unaffected is negated by a continuous effect that was there before it
+    /// (Konami Q&A 14636); what gives the protection with the Summon or later holds (12802, 14775).
+    fn negation_was_first(&self, e: EffectId, immunity: EffectId) -> bool {
+        let (d, own) = (
+            &self.effects[e.0 as usize],
+            &self.effects[immunity.0 as usize],
+        );
+        self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+            && u64::from(d.code) == c::EFFECT_DISABLE
+            && d.kind & t(c::EFFECT_TYPE_FIELD) != 0
+            && self.eflag(immunity, flag::INITIAL)
+            && self.eflag(immunity, flag::SINGLE_RANGE)
+            && !self.eflag(immunity, flag::CANNOT_DISABLE)
+            && d.id < own.id
     }
 
     /// Upstream: `card::filter_single_continuous_effect(code, eset, sort = TRUE)`: the card's own single effects,

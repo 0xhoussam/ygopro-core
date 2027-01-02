@@ -1667,6 +1667,10 @@ impl Duel {
                 u32::try_from(c::RESET_EVENT).unwrap(),
             );
         }
+        // the new ids say which continuous negations were there before the card (`negation_was_first`)
+        if !self.cards[card_id.0 as usize].immune_effect.is_empty() {
+            self.add_to_disable_check_list(card_id);
+        }
         self.disable_related_after_enable(card_id);
     }
 

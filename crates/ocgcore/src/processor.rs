@@ -1305,6 +1305,8 @@ pub(crate) struct BattleState {
     pub(crate) md_repeat_attack: Option<(CardId, u32)>,
     /// Fork (md A93): the attack was direct although the opponent had monsters, as the Damage Step began.
     pub(crate) md_past_monsters: bool,
+    /// Fork (md A94): what "the battle damage becomes N" made of each player's damage.
+    pub(crate) md_fixed_damage: [Option<u32>; 2],
     pub(crate) chain_attacker_id: u32,
     pub(crate) chain_attack_target: Option<CardId>,
     pub(crate) attack_player: bool,
@@ -3334,6 +3336,10 @@ impl Duel {
                     if val == 0 {
                         return Flow::Done;
                     }
+                }
+                // Fork (md A94): "the battle damage becomes N" holds against "all damage is halved" (Konami Q&A 21199)
+                if reason & c::REASON_BATTLE as u32 != 0 {
+                    val = self.core.battle.md_fixed_damage[usize::from(target)].unwrap_or(val);
                 }
                 *amount = val;
                 if is_step {

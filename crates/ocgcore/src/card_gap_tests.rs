@@ -7,6 +7,8 @@ use crate::types::{Location, Player, Position};
 use std::borrow::Cow;
 
 const FUSION: u32 = 7_000_001;
+/// Not affected by other cards, by its own text (the script is the test's).
+const IMMUNE: u32 = 7_000_002;
 const SPELL_TOKEN: u32 = 50;
 const SPELL: u32 = 51;
 const TRAP: u32 = 52;
@@ -1518,7 +1520,7 @@ impl Host for Spell {
         Data.card_data(code)
     }
     fn load_script(&mut self, name: &str) -> Option<Cow<'_, [u8]>> {
-        let ours = [SPELL, TRAP].map(|k| format!("c{k}.lua"));
+        let ours = [SPELL, TRAP, IMMUNE].map(|k| format!("c{k}.lua"));
         (ours.iter().any(|n| n == name)
             && self.0.contains(&name.replace(".lua", ".initial_effect")))
         .then(|| Cow::Borrowed(self.0.as_bytes()))
@@ -4284,4 +4286,54 @@ fn rulings_about_targeting_races_and_gains_of_negated_monsters() {
     ];
     let (_, mut d) = original_run(&cards, &script, "", &[5]);
     assert_eq!(ran(&mut d), 31, "{:?}", d.error());
+}
+
+/// A monster whose own text makes it unaffected is negated by a continuous effect that was there before it, but not by a
+/// later one (Konami Q&A 14636, md A94).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_continuous_negation_from_before_beats_the_own_protection() {
+    for (code, want) in [(IMMUNE, 1 | 4), (11, 1 | 2)] {
+        let script = format!(
+            "ran = 0
+             local function negate(number)
+                 local n = Effect.CreateEffect(c0); n:SetType({field}); n:SetCode({disable})
+                 n:SetTargetRange({mz}, 0); n:SetTarget(function(e, c) return c == c1 end); Duel.RegisterEffect(n, 0)
+                 return n
+             end
+             effect(c0, {ignition}, 0, {mz}, 9, function(e)
+                 e:SetOperation(function(e)
+                     local n = negate()
+                     Duel.SpecialSummon(c1, 0, 0, 0, true, true, {attack}, 4); Duel.AdjustInstantly(c1)
+                     if c1:IsDisabled() then ran = ran | 1 else ran = ran | 16 end
+                     n:Reset(); Duel.AdjustInstantly(c1)
+                     if c1:IsDisabled() then ran = ran | 32 end
+                     negate(); Duel.AdjustInstantly(c1)
+                     if c1:IsDisabled() then ran = ran | 2 else ran = ran | 4 end
+                 end)
+             end)",
+            field = c::EFFECT_TYPE_FIELD,
+            disable = c::EFFECT_DISABLE,
+            mz = c::LOCATION_MZONE,
+            ignition = c::EFFECT_TYPE_IGNITION,
+            attack = c::POS_FACEUP_ATTACK,
+        );
+        let own = format!(
+            "c{code} = c{code} or {{}}
+             function c{code}.initial_effect(c)
+                 local e = Effect.CreateEffect(c); e:SetType({single}); e:SetCode({immune}); e:SetProperty({range})
+                 e:SetRange({mz}); e:SetValue(function(e, te) return te:GetOwner() ~= e:GetOwner() end); c:RegisterEffect(e)
+             end",
+            single = c::EFFECT_TYPE_SINGLE,
+            immune = c::EFFECT_IMMUNE_EFFECT,
+            range = crate::chain::eflag::SINGLE_RANGE,
+            mz = c::LOCATION_MZONE,
+        );
+        let cards = [(10, Location::MZONE, 0), (code, Location::GRAVE, 0)];
+        let (_, mut d) = original_run(&cards, &script, &own, &[5]);
+        assert_eq!(ran(&mut d), want, "{code}: {:?}", d.error());
+    }
 }

@@ -3955,6 +3955,103 @@ fn rulings_about_attribute_origin_and_copied_effects() {
     assert_eq!(ran(&mut d), 31, "{:?}", d.error());
 }
 
+/// "Negate the effects of all LIGHT monsters" on a monster that becomes LIGHT negates that monster alone, and a monster that is
+/// LIGHT only by its own effect stays negated without being LIGHT (Konami Q&A 8421, 8405).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_monster_negated_through_its_own_effect_stays_negated() {
+    for (own, want) in [(true, 0b001), (false, 0b010)] {
+        let script = format!(
+            "ran = 0; wrong = 0
+             local n = Effect.CreateEffect(c0); n:SetType({field}); n:SetCode({disable}); n:SetRange({mz})
+             n:SetTargetRange({mz}, {mz}); n:SetTarget(function(_, c) return c:IsAttribute(16) end); c0:RegisterEffect(n)
+             local function paint(card, code)
+                 local e = Effect.CreateEffect(card); e:SetType({single}); e:SetCode(code); e:SetValue(16)
+                 if code == {add} then e:SetProperty({range}); e:SetRange({mz}) end
+                 card:RegisterEffect(e)
+             end
+             effect(c2, {ignition}, 0, {mz}, 9, function(e) e:SetCondition(function()
+                 if times and (({own} and c0) or c1):IsDisabled() == false then wrong = wrong + 100 end
+                 return true
+             end) e:SetOperation(function()
+                 times = (times or 0) + 1
+                 if times == 1 then
+                     if {own} then paint(c0, {change}); paint(c2, {change}) else paint(c1, {add}) end
+                     return
+                 end
+                 local now = 0
+                 for k, c in ipairs({{c0, c1}}) do if c:IsDisabled() then now = now | 1 << k - 1 end end
+                 if times == 2 then ran = now elseif now ~= ran then wrong = wrong + 1 end
+                 if c1:IsAttribute(16) then wrong = wrong + 10 end
+                 if {own} then paint(c2, {change}) end
+                 local x = Effect.CreateEffect(c2); x:SetType({single}); x:SetCode({disable}); c1:RegisterEffect(x); x:Reset()
+                 x = Effect.CreateEffect(c2); x:SetType({single}); x:SetCode({disable}); c0:RegisterEffect(x); x:Reset()
+             end) end)",
+            field = c::EFFECT_TYPE_FIELD,
+            single = c::EFFECT_TYPE_SINGLE,
+            ignition = c::EFFECT_TYPE_IGNITION,
+            disable = c::EFFECT_DISABLE,
+            change = c::EFFECT_CHANGE_ATTRIBUTE,
+            add = c::EFFECT_ADD_ATTRIBUTE,
+            range = crate::chain::eflag::SINGLE_RANGE,
+            mz = c::LOCATION_MZONE,
+        );
+        let cards = [
+            (10, Location::MZONE, 0),
+            (11, Location::MZONE, 1),
+            (12, Location::MZONE, 2),
+        ];
+        let (_, mut d) = original_run(&cards, &script, "", &[5; 6]);
+        assert!(d.script_global_integer("times").unwrap() >= 5);
+        let wrong = d.script_global_integer("wrong").unwrap();
+        assert_eq!((ran(&mut d), wrong), (want, 0), "{own}");
+    }
+}
+
+/// The card whose effect forbids to banish cannot itself be sent to the GY as a cost while cards are banished instead, another card
+/// can (Konami Q&A 7973).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_card_that_forbids_banishing_does_not_protect_itself_on_its_way_out() {
+    let script = format!(
+        "ran = 0
+         local function field(card, code, value)
+             local e = Effect.CreateEffect(card); e:SetType({field}); e:SetCode(code); e:SetRange({mz})
+             if value then
+                 e:SetProperty(0x80); e:SetTargetRange(0xff, 0xff); e:SetValue(value)
+             else
+                 e:SetProperty(0x800); e:SetTargetRange(1, 1)
+             end
+             card:RegisterEffect(e)
+         end
+         field(c0, {cannot}); field(c1, {redirect}, {removed})
+         effect(c2, {ignition}, 0, {mz}, 9, function(e) e:SetOperation(function()
+             if not c0:IsAbleToGraveAsCost() then ran = ran | 1 end
+             if c1:IsAbleToGraveAsCost() then ran = ran | 2 end
+             if not c0:IsAbleToRemove() then ran = ran | 4 end
+         end) end)",
+        field = c::EFFECT_TYPE_FIELD,
+        ignition = c::EFFECT_TYPE_IGNITION,
+        cannot = c::EFFECT_CANNOT_REMOVE,
+        redirect = c::EFFECT_TO_GRAVE_REDIRECT,
+        removed = c::LOCATION_REMOVED,
+        mz = c::LOCATION_MZONE,
+    );
+    let cards = [
+        (10, Location::MZONE, 0),
+        (11, Location::MZONE, 1),
+        (12, Location::MZONE, 2),
+    ];
+    let (_, mut d) = original_run(&cards, &script, "", &[5]);
+    assert_eq!(ran(&mut d), 7, "{:?}", d.error());
+}
+
 /// A monster that would destroy itself fights the battle of the effect that Summoned it first (Konami Q&A 9227).
 #[test]
 #[cfg_attr(

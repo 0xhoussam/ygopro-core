@@ -56,6 +56,8 @@ pub(crate) mod eflag {
     pub const FLAG2_CHECK_SIMULTANEOUS: u32 = 0x0004;
     /// Fork (md A100): activated once for each event of a chain, also with `DELAY` (Konami Q&A 11846)
     pub const FLAG2_MD_EACH_EVENT: u32 = 0x2000_0000;
+    /// Fork (md A100): the value function only computes, so it may be asked at any time.
+    pub const FLAG2_MD_PURE_VALUE: u32 = 0x1000_0000;
     pub const FLAG2_FORCE_ACTIVATE_LOCATION: u32 = 0x4000_0000;
 }
 

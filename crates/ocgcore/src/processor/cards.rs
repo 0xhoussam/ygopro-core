@@ -2376,7 +2376,10 @@ impl Duel {
                 return redirect;
             }
             if redirect & c::LOCATION_REMOVED != 0
-                && self.card_removeable(card, p, c::POS_FACEUP as u32, ef, Some(e))
+                && (self.card_removeable(card, p, c::POS_FACEUP as u32, ef, Some(e))
+                    || dest == c::LOCATION_GRAVE
+                        && self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+                        && self.leaving_card_removeable(card, p, ef, Some(e)))
             {
                 return redirect;
             }

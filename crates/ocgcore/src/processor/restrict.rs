@@ -33,6 +33,40 @@ impl Duel {
         reason: u32,
         re: Option<EffectId>,
     ) -> bool {
+        self.player_can_send_to_despite(dest, player, card, reason, re, None)
+    }
+
+    /// Fork (md A100): whether a card on its way to the Graveyard is banished instead. Its own "cards cannot be banished" no
+    /// longer counts: "Imperial Iron Wall" cannot be sent to the GY under "Macro Cosmos" (Konami Q&A 7973).
+    pub(crate) fn leaving_card_removeable(
+        &mut self,
+        card: CardId,
+        player: u8,
+        reason: u32,
+        re: Option<EffectId>,
+    ) -> bool {
+        let pos = Some(c::POS_FACEUP as u32);
+        self.player_can_send_to_despite(Dest::Remove, player, card, reason, re, Some(card))
+            && !self.card_cannot_effects_refuse(
+                card,
+                c::EFFECT_CANNOT_REMOVE,
+                pos,
+                player,
+                reason,
+                re,
+            )
+    }
+
+    /// [`Self::player_can_send_to`] without the effects of the card `despite`.
+    fn player_can_send_to_despite(
+        &mut self,
+        dest: Dest,
+        player: u8,
+        card: CardId,
+        reason: u32,
+        re: Option<EffectId>,
+        despite: Option<CardId>,
+    ) -> bool {
         let code = match dest {
             Dest::Grave => c::EFFECT_CANNOT_TO_GRAVE,
             Dest::Hand => c::EFFECT_CANNOT_TO_HAND,
@@ -40,6 +74,9 @@ impl Duel {
             Dest::Remove => c::EFFECT_CANNOT_REMOVE,
         };
         for eff in self.filter_player_effect(player, code) {
+            if despite.is_some() && self.effects[eff.0 as usize].handler == despite {
+                continue;
+            }
             let target = self.effects[eff.0 as usize].target;
             if target == 0 {
                 return false;

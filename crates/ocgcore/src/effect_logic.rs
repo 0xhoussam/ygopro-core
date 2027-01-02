@@ -1105,9 +1105,15 @@ impl Duel {
         let is_forbidden = self
             .card_is_affected_by_effect(card, c::EFFECT_FORBIDDEN as u32)
             .is_some();
-        let is_disabled = self
+        let protected = self
             .card_is_affected_by_effect(card, c::EFFECT_CANNOT_DISABLE as u32)
-            .is_none()
+            .is_some();
+        // Fork (md A100): judged as it would be with its effects. A card negated only because of its own effect ("Brain Golem" that
+        // became LIGHT, "Sphere of Chaos" that is LIGHT by itself) stays negated (Konami Q&A 8421, 8405)
+        if self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
+            self.cards[card.0 as usize].status &= !disabled;
+        }
+        let is_disabled = !protected
             && self
                 .card_is_affected_by_effect(card, c::EFFECT_DISABLE as u32)
                 .is_some();

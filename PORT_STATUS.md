@@ -95,6 +95,7 @@ is created, via the `emit!` macro, and at the end of `process`; `Card::stat_repo
 | A hint effect (code 0) with `EFFECT_FLAG_SINGLE_RANGE` is admitted; it stopped the duel (all duels) | `a_hint_effect_may_carry_the_single_range_flag` |
 | The monsters of a Pendulum Summon get their zones in the order they were picked, if the player picked them all (md A72, `DUEL_MD_CHAIN_EFFECT`) | `a_pendulum_summon_places_the_monsters_in_the_order_of_the_picks` |
 | A trigger of another card about a monster that an attack flips waits until after damage calculation, as the monster's own do; upstream delays only those (md A73, `DUEL_MD_CHAIN_EFFECT`) | `a_trigger_about_a_flipped_attack_target_waits_for_the_damage` |
+| The same holds for a trigger about the change of position of that monster (md A92, Konami Q&A 21390) | `a_trigger_about_a_flipped_attack_target_waits_for_the_damage` |
 | No optional effect of the End Phase is offered after the discard down to the hand limit, as upstream; md A46 had opened them again (md A74, `DUEL_MD_CHAIN_EFFECT`) | `the_discard_to_the_hand_limit_opens_no_effect_of_the_end_phase` |
 | `Duel.MdReplayAttack()` replays the attack in progress: its player chooses the target again or stops (md A77, all duels) | `an_effect_can_replay_an_attack` |
 | A trigger about the Summon of its own monster is not activated once the monster has left the field (md A78, `DUEL_MD_CHAIN_EFFECT`) | `an_effect_about_its_own_summon_needs_the_monster_on_the_field` |

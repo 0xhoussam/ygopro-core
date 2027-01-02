@@ -2791,6 +2791,13 @@ fn an_effect_used_in_a_phase_is_offered_again() {
     ignore = "creates a Lua state: Miri cannot execute the C Lua library"
 )]
 fn a_trigger_about_a_flipped_attack_target_waits_for_the_damage() {
+    // The flip itself, and the same flip as a change of position (md A92, Konami Q&A 21390)
+    for event in [c::EVENT_FLIP, c::EVENT_CHANGE_POS] {
+        flipped_attack_target(event);
+    }
+}
+
+fn flipped_attack_target(event: u64) {
     let card = |owner, code, location, sequence, position| NewCard {
         team: owner,
         duelist: 0,
@@ -2823,7 +2830,7 @@ fn a_trigger_about_a_flipped_attack_target_waits_for_the_damage() {
         "local e = Effect.CreateEffect(c2); e:SetType({}); e:SetCode({}); e:SetRange({})
          e:SetProperty(0x10000 | 0x4000); c2:RegisterEffect(e)",
         c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_TRIGGER_O,
-        c::EVENT_FLIP,
+        event,
         c::LOCATION_GRAVE,
     );
     assert!(d.load_script("=t", script.as_bytes()), "{:?}", d.error());

@@ -1952,13 +1952,23 @@ impl Duel {
             self.add_disable_chain_mark(handler, deffect, ch.chain_id, false);
         }
         let delayed_flip = self.core.adjust.flip_delayed
-            && ev.event_code == u32::try_from(c::EVENT_FLIP).expect("fits");
+            && (ev.event_code == u32::try_from(c::EVENT_FLIP).expect("fits")
+                || self.attack_flip_as_position_change(ev));
         match (kind & c::EFFECT_TYPE_TRIGGER_O != 0, delayed_flip) {
             (true, true) => self.core.triggers.new_ochain_b.push(ch),
             (false, true) => self.core.triggers.new_fchain_b.push(ch),
             (true, false) => self.core.triggers.new_ochain.push(ch),
             (false, false) => self.core.triggers.new_fchain.push(ch),
         }
+    }
+
+    /// Fork (md A92): whether `ev` is the change of position of a monster that an attack flips (no effect and no player
+    /// did it). A trigger about it waits until after damage calculation, as one about the flip does (Konami Q&A 21390).
+    fn attack_flip_as_position_change(&self, ev: &TEvent) -> bool {
+        self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+            && u64::from(ev.event_code) == c::EVENT_CHANGE_POS
+            && ev.reason_effect.is_none()
+            && ev.reason_player == PLAYER_NONE
     }
 
     /// The card that gives `card` the effect `e` with an `EFFECT_TYPE_GRANT`: the copy itself belongs to `card`.
@@ -2285,7 +2295,8 @@ impl Duel {
         // Fork (md A73): one about a monster flipped by an attack waits until after damage calculation, as the monster's own
         let delayed_flip = self.core.adjust.flip_delayed
             && self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
-            && u64::from(ev.event_code) == c::EVENT_FLIP;
+            && (u64::from(ev.event_code) == c::EVENT_FLIP
+                || self.attack_flip_as_position_change(ev));
         let t = &mut self.core.triggers;
         match (forced, delayed_flip) {
             (true, false) => t.new_fchain.push(ch),

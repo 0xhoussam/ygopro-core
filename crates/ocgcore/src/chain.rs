@@ -136,6 +136,8 @@ pub(crate) struct Chain {
     pub(crate) target_param: i32,
     pub(crate) flag: u32,
     pub(crate) event_id: u32,
+    /// Fork (md A101): the later events `join_trigger` added to this one.
+    pub(crate) md_event_ids: Vec<u32>,
     pub(crate) triggering_effect: EffectId,
     pub(crate) target_cards: Option<GroupId>,
     pub(crate) disable_reason: Option<EffectId>,
@@ -168,6 +170,7 @@ impl Chain {
             target_param: 0,
             flag: 0,
             event_id: 0,
+            md_event_ids: Vec::new(),
             triggering_effect: effect,
             target_cards: None,
             disable_reason: None,
@@ -2444,6 +2447,7 @@ impl Duel {
             (false, _) => &mut t.new_ochain_b,
         };
         queue[at].evt.event_cards = Some(joined);
+        queue[at].md_event_ids.push(ev.global_id);
         true
     }
 

@@ -637,8 +637,16 @@ impl Duel {
                 if ret == -1 {
                     let discarded = self.core.chains.select_chains[0].event_id;
                     let current = self.core.current_player.map_or(PLAYER_NONE, |p| p.id());
-                    self.core.triggers.new_ochain_s.retain(|ch| {
-                        !(ch.event_id == discarded && ch.triggering_player == current)
+                    self.core.triggers.new_ochain_s.retain_mut(|ch| {
+                        if ch.event_id != discarded || ch.triggering_player != current {
+                            return true;
+                        }
+                        // Fork (md A101): a trigger about several events of a chain can still be used at the next of them
+                        let next = (ch.md_event_ids.iter().copied())
+                            .filter(|&id| id > discarded)
+                            .min();
+                        ch.event_id = next.unwrap_or(discarded);
+                        next.is_some()
                     });
                     return Flow::goto(PointStep::Optional);
                 }

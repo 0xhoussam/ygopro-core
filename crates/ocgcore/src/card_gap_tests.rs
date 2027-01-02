@@ -7,6 +7,8 @@ use crate::types::{Location, Player, Position};
 use std::borrow::Cow;
 
 const FUSION: u32 = 7_000_001;
+/// Begins face-down in the tests of `original_run`.
+const HIDDEN: u32 = 7_000_003;
 /// Not affected by other cards, by its own text (the script is the test's).
 const IMMUNE: u32 = 7_000_002;
 const SPELL_TOKEN: u32 = 50;
@@ -1551,7 +1553,7 @@ fn original_run(
             code,
             location,
             sequence,
-            position: if location == Location::MZONE {
+            position: if location == Location::MZONE && code != HIDDEN {
                 Position::FACEUP_ATTACK
             } else {
                 Position::FACEDOWN_DEFENSE
@@ -4335,5 +4337,65 @@ fn a_continuous_negation_from_before_beats_the_own_protection() {
         let cards = [(10, Location::MZONE, 0), (code, Location::GRAVE, 0)];
         let (_, mut d) = original_run(&cards, &script, &own, &[5]);
         assert_eq!(ran(&mut d), want, "{code}: {:?}", d.error());
+    }
+}
+
+/// While a Flip Summon can still be negated the monster is a face-up monster, and nothing is negated once it is gone or
+/// face-down (Konami Q&A 24013, md A94).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_monster_being_flip_summoned_can_be_targeted() {
+    // the answers: Flip Summon, the negation, then the chained effect or none; what the chained effect does; and the result
+    const FLIP: i32 = 0x1_0002; // the second of the monsters that can change their position
+    let set = "Duel.ChangePosition(c1, 8)";
+    let hand = "Duel.SendtoHand(c1, nil, 0x40)";
+    for (answers, does, want) in [
+        (&[FLIP, 0, 0][..], set, 1 | 2 | 16),
+        (&[FLIP, 0, 0][..], hand, 1 | 2 | 32),
+        (&[FLIP, 0, -1][..], set, 4 | 64),
+        (&[FLIP, -1][..], set, 8),
+    ] {
+        let script = format!(
+            "ran = 0
+             effect(c0, {quick}, {flip}, {mz}, 1, function(e)
+                 e:SetCountLimit(1); e:SetOperation(function()
+                     if Duel.NegateSummon(c1) > 0 then ran = ran | 4; Duel.Destroy(c1, 0x40) else ran = ran | 2 end
+                     if c1:IsLocation({mz}) and c1:IsFacedown() then ran = ran | 16 end
+                     if c1:IsLocation({hand}) then ran = ran | 32 end
+                     if c1:IsLocation({grave}) then ran = ran | 64 end
+                 end)
+             end)
+             effect(c2, {quick}, {chaining}, {mz}, 2, function(e)
+                 e:SetCountLimit(1); e:SetProperty({target})
+                 e:SetTarget(function(e, tp, eg, ep, ev, re, r, rp, chk)
+                     if chk == 0 then return c1:IsCanBeEffectTarget(e) and c1:IsFaceup() and c1:IsLocation({mz}) end
+                     Duel.SetTargetCard(c1)
+                 end)
+                 e:SetOperation(function(e) if c1:IsRelateToEffect(e) then ran = ran | 1; {does} end end)
+             end)
+             effect(c2, {follow}, {flipped}, {mz}, 3, function(e)
+                 e:SetOperation(function() ran = ran | 8 end)
+             end)",
+            quick = c::EFFECT_TYPE_QUICK_O | c::EFFECT_TYPE_FIELD,
+            follow = c::EFFECT_TYPE_CONTINUOUS | c::EFFECT_TYPE_FIELD,
+            flip = c::EVENT_FLIP_SUMMON,
+            flipped = c::EVENT_FLIP_SUMMON_SUCCESS,
+            chaining = c::EVENT_CHAINING,
+            target = 0x10,
+            mz = c::LOCATION_MZONE,
+            hand = c::LOCATION_HAND,
+            grave = c::LOCATION_GRAVE,
+        );
+        let cards = [
+            (10, Location::MZONE, 0),
+            (HIDDEN, Location::MZONE, 1),
+            (11, Location::MZONE, 2),
+        ];
+        let (log, mut d) = original_run(&cards, &script, "", answers);
+        let asked: Vec<_> = log.iter().map(|f| f[0]).collect();
+        assert_eq!(ran(&mut d), want, "{answers:?} {does}: {asked:?}");
     }
 }

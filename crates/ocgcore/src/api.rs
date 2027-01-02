@@ -5855,8 +5855,23 @@ impl Duel {
         });
     }
 
-    pub(crate) fn negate_summon(&mut self, cards: Vec<CardId>) -> Result<(), String> {
+    pub(crate) fn negate_summon(&mut self, mut cards: Vec<CardId>) -> Result<usize, String> {
         use crate::types::constants as c;
+        // Fork (md A94): a Flip Summon is negated only while the monster is there face-up (Konami Q&A 24013)
+        if self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+            && self.check_event(c::EVENT_FLIP_SUMMON as u32).is_some()
+        {
+            cards.retain(|id| {
+                let k = &self.cards[id.0 as usize];
+                k.md_flip_summoning
+                    && u64::from(k.location) == c::LOCATION_MZONE
+                    && k.position & c::POS_FACEUP as u32 != 0
+            });
+            if cards.is_empty() {
+                return Ok(0);
+            }
+        }
+        let count = cards.len();
         let mut sumplayer = crate::chain::PLAYER_NONE;
         for &card in &cards {
             let k = &mut self.cards[card.0 as usize];
@@ -5864,6 +5879,7 @@ impl Duel {
                 .summon_player
                 .map_or(crate::chain::PLAYER_NONE, |p| p.id());
             k.status &= !(c::STATUS_SUMMONING as u32);
+            k.md_flip_summoning = false;
             k.status |= c::STATUS_SUMMON_DISABLED as u32;
             const SUMMON_TYPE_PENDULUM: u32 = 0x4a00_0000;
             if k.summon_type & SUMMON_TYPE_PENDULUM != SUMMON_TYPE_PENDULUM {
@@ -5890,7 +5906,7 @@ impl Duel {
             0,
         );
         self.process_instant_event();
-        Ok(())
+        Ok(count)
     }
 
     pub(crate) fn script_swap_control(

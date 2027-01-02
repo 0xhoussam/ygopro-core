@@ -4494,7 +4494,9 @@ fn assume_reset(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
 fn negate_summon(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_count(1)?;
     let cards = card_or_group(cx, 1)?;
-    duel(cx)?.negate_summon(cards).map_err(ScriptError::new)?;
+    let count = duel(cx)?.negate_summon(cards).map_err(ScriptError::new)?;
+    // Fork (md A94): how many Summons were negated
+    cx.push_integer(i64::try_from(count).expect("small"));
     Ok(Flow::Return)
 }
 

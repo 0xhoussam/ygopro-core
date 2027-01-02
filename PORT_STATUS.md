@@ -131,6 +131,7 @@ is created, via the `emit!` macro, and at the end of `process`; `Card::stat_repo
 | "Cannot be targeted" counts for an unaffected monster (10683, 14906, 9321), a race or attribute given with the Summon gives way to continuous changes from before (23446), an own ATK or DEF gain that a negation ends is over at once on a negated monster (24053) (md A94) | `rulings_about_targeting_races_and_gains_of_negated_monsters` |
 | A monster whose own text makes it unaffected is negated by a continuous effect from before (14636, md A94) | `a_continuous_negation_from_before_beats_the_own_protection` |
 | "The battle damage becomes N" holds against "all damage is halved" (21199), a card "Prohibition" names is not equipped from the Deck (23805) (md A94) | none yet |
+| While a Flip Summon can be negated the monster counts as face-up on the field; `Duel.NegateSummon` returns how many Summons it negated, none once the monster is gone or face-down (24013, md A94) | `a_monster_being_flip_summoned_can_be_targeted` |
 | `Duel.MdAttacksPastMonsters()`: a direct attack past monsters stays one when they leave in the Damage Step (12442, md A94) | none yet |
 
 `EFFECT_UNSTOPPABLE_ATTACK` (code 404, a single effect) is now admitted by the effect-support gate (its consumers in battle were

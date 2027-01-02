@@ -1902,8 +1902,13 @@ impl Duel {
                 {
                     return Flow::goto(FlipSummonStep::Resolve);
                 }
+                let on_field = self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT);
                 let card = &mut self.cards[target.0 as usize];
-                card.status |= c::STATUS_SUMMONING as u32;
+                if on_field {
+                    card.md_flip_summoning = true;
+                } else {
+                    card.status |= c::STATUS_SUMMONING as u32;
+                }
                 card.status &= !(c::STATUS_SUMMON_DISABLED as u32);
                 self.raise_event(
                     Some(target),
@@ -1924,10 +1929,15 @@ impl Duel {
             }
             FlipSummonStep::Negated => {
                 // negated (`Duel.NegateSummon`)
-                if self.cards[target.0 as usize].status & c::STATUS_SUMMONING as u32 != 0 {
+                let card = &mut self.cards[target.0 as usize];
+                let summoning = std::mem::take(&mut card.md_flip_summoning);
+                let gone = summoning
+                    && (card.location != MZONE || card.position & c::POS_FACEUP as u32 == 0);
+                if (summoning && !gone) || card.status & c::STATUS_SUMMONING as u32 != 0 {
                     return Flow::Next;
                 }
-                if u64::from(self.cards[target.0 as usize].location) == c::LOCATION_MZONE {
+                // moved or turned face-down by an effect of the chain: no Flip Summon, and nothing was negated either
+                if !gone && u64::from(self.cards[target.0 as usize].location) == c::LOCATION_MZONE {
                     self.send_to_grave(
                         vec![target],
                         c::REASON_RULE as u32,

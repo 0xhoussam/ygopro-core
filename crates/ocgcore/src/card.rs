@@ -242,6 +242,9 @@ pub struct Card {
     pub(crate) material_cards: Vec<crate::ids::CardId>,
     /// Fork (md A93): `material_cards` belong to a Summon from before the card returned to the Extra Deck.
     pub(crate) md_stale_materials: bool,
+    /// Fork (md A94): being Flip Summoned, which can still be negated. It is a face-up monster meanwhile (Konami Q&A 24013), so
+    /// `STATUS_SUMMONING` is not set.
+    pub(crate) md_flip_summoning: bool,
     pub(crate) relations: std::collections::HashMap<crate::ids::CardId, u32>,
     /// Upstream: `xyz_materials` (in overlay order), `overlay_target` and `pre_overlay_target`.
     pub(crate) xyz_materials: Vec<crate::ids::CardId>,
@@ -356,6 +359,7 @@ impl Card {
             ov_loc: None,
             material_cards: Vec::new(),
             md_stale_materials: false,
+            md_flip_summoning: false,
             sendto: crate::processor::SendToParam::default(),
             temp_reason: (0, None, 0),
             replace_destroy_fieldid: None,

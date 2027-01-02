@@ -1326,6 +1326,9 @@ pub(crate) struct BattleState {
     /// Upstream: `core.battle.attack_cost_paid`, `core.battle.damage_calculated`.
     pub(crate) attack_cost_paid: u8,
     pub(crate) damage_calculated: bool,
+    /// Fork (md A98): the damage of this battle was calculated; unlike `damage_calculated` still false at the end of a
+    /// Damage Step that had no damage calculation.
+    pub(crate) md_battled: bool,
     /// Upstream: `BattleCommand::cards_destroyed_by_battle`.
     pub(crate) battle_destroyed: Vec<CardId>,
     pub(crate) skip_m2: bool,

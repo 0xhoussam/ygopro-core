@@ -153,6 +153,7 @@ is created, via the `emit!` macro, and at the end of `process`; `Card::stat_repo
 | No counter is placed on a card whose own effect lets it hold them while it is negated (22530, md A96); asked with 0 it still can hold them (22526) | `rulings_about_lasting_negation_halved_damage_and_redirection` |
 | A monster whose destruction by battle is certain cannot be Tributed (22233, md A97) | none yet |
 | What an effect applies to the monster it Special Summons, up to "then", also applies to a monster unaffected by effects (24308, md A97) | `a_monster_is_summoned_with_the_restrictions_of_the_effect` |
+| `Duel.MdBattled()`: whether the current attack came to damage calculation, also at the end of the Damage Step (19441, md A98) | `battle_damage_is_gained_before_it_is_avoided_and_its_amount_can_be_read` |
 | Battle damage that will be gained as LP instead counts as no damage to take (19942, md A98) | `battle_damage_is_gained_before_it_is_avoided_and_its_amount_can_be_read` |
 | "Macro Cosmos" or "Banisher of the Light" leaving together with other cards banishes none of them (14592, 22222, 6175): already so upstream | `a_banisher_that_leaves_together_banishes_nothing` |
 

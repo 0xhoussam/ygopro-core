@@ -6538,6 +6538,10 @@ impl Duel {
         id == self.core.battle.pre_field[0] || id == self.core.battle.pre_field[1]
     }
 
+    pub(crate) fn md_battled(&self) -> bool {
+        self.core.battle.md_battled
+    }
+
     pub(crate) fn battle_flags(&self) -> (u8, bool, [u32; 2]) {
         (
             self.core.battle.attack_cost_paid,

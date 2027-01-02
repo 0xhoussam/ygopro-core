@@ -109,6 +109,14 @@ fn is_attack_cost_paid(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// `Duel.MdBattled()`: whether the monsters of the current attack came to damage calculation, also asked at the end of the
+/// Damage Step (Konami Q&A 19441). Fork extension (md A98).
+fn md_battled(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let battled = duel(cx)?.md_battled();
+    cx.push_boolean(battled);
+    Ok(Flow::Return)
+}
+
 /// `Duel.IsDamageCalculated()`.
 fn is_damage_calculated(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let (_, calculated, _) = duel(cx)?.battle_flags();
@@ -4882,6 +4890,7 @@ pub fn register(state: &mut State) {
             ("AttackCostPaid", attack_cost_paid),
             ("IsAttackCostPaid", is_attack_cost_paid),
             ("IsDamageCalculated", is_damage_calculated),
+            ("MdBattled", md_battled),
             ("GetBattleDamage", get_battle_damage),
             ("ChangeBattleDamage", change_battle_damage),
             ("CheckRemoveOverlayCard", check_remove_overlay_card),

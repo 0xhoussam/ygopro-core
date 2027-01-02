@@ -3533,7 +3533,7 @@ fn battle_damage_is_gained_before_it_is_avoided_and_its_amount_can_be_read() {
                 d.respond(&answer.to_le_bytes());
             }
         }
-        assert!(attacked, "{:?}", d.error());
+        assert!(attacked || effects.contains("gone"), "{:?}", d.error());
         i64::from(d.field.players[1].lp) - before
     };
     let (avoid, gain) = (c::EFFECT_AVOID_BATTLE_DAMAGE, c::EFFECT_REVERSE_DAMAGE);
@@ -3561,6 +3561,22 @@ fn battle_damage_is_gained_before_it_is_avoided_and_its_amount_can_be_read() {
         lp_change(&format!("{asks} lasting({gain}, 1)")),
         1 - 8000 + full
     );
+    // whether the monsters came to damage calculation, also known at the end of the Damage Step (Konami Q&A 19441)
+    let end = |start: &str| {
+        lp_change(&format!(
+            "local function on(code, f)
+                 local e = Effect.CreateEffect(c0); e:SetType({}); e:SetCode(code); e:SetOperation(f)
+                 Duel.RegisterEffect(e, 0)
+             end
+             on({}, function() {start} end)
+             on({}, function() Duel.SetLP(1, Duel.MdBattled() and 2 or 1) end)",
+            c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_CONTINUOUS,
+            c::EVENT_BATTLE_START,
+            c::EVENT_DAMAGE_STEP_END,
+        ))
+    };
+    assert_eq!(end(""), 2 - 8000);
+    assert_eq!(end("local gone = Duel.SendtoGrave(c0, 0x40)"), 1 - 8000);
 }
 
 /// A script can ask in which order the player picked the cards (md A87): S:P Little Knight returns them in it.

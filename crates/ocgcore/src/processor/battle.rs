@@ -2359,6 +2359,7 @@ impl Duel {
                 self.core.battle.chain_attack = false;
                 *is_replaying_attack = false;
                 self.core.battle.damage_calculated = false;
+                self.core.battle.md_battled = false;
                 self.core.adjust.selfdes_disabled = true;
                 self.core.adjust.flip_delayed = true;
                 let attacker = self.core.battle.attacker.expect("attacking");
@@ -2623,6 +2624,7 @@ impl Duel {
                 self.process_single_event();
                 self.process_instant_event();
                 self.core.battle.damage_calculated = true;
+                self.core.battle.md_battled = true;
                 Flow::Next
             }
             BattleStep::AfterCalc => {

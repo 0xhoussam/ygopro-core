@@ -97,6 +97,9 @@ pub struct EffectData {
     pub shown: Option<(u8, u64)>,
     /// Fork (md A93): for an effect that fixes ATK or DEF, the card's own changes that did not apply yet at that time.
     pub(crate) md_not_yet: Vec<crate::ids::EffectId>,
+    /// Fork (md A93): registered while the card was being Special Summoned: part of the Summon, so continuous effects that were
+    /// there before come after it (Konami Q&A 23446).
+    pub(crate) md_with_summon: bool,
 }
 
 impl EffectData {
@@ -144,6 +147,7 @@ impl EffectData {
             node: false,
             shown: None,
             md_not_yet: Vec::new(),
+            md_with_summon: false,
         }
     }
 }

@@ -379,6 +379,15 @@ impl Duel {
         positions: u32,
         forced: &[EffectId],
     ) {
+        // Fork (md A93): a monster that returned to the Extra Deck and is Summoned by an effect has no materials of its
+        // earlier Summon, nor what it gained from them (Konami Q&A 8049).
+        let k = &self.cards[target.0 as usize];
+        if self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+            && k.md_stale_materials
+            && !k.material_cards.is_empty()
+        {
+            self.card_set_material(target, Vec::new());
+        }
         let (reason_effect, reason_player) = (self.core.reason_effect, self.core.reason_player);
         let sumtype = (sumtype & 0x0f00_ffff) | SUMMON_TYPE_SPECIAL;
         let k = &mut self.cards[target.0 as usize];

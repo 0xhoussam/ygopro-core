@@ -127,6 +127,9 @@ is created, via the `emit!` macro, and at the end of `process`; `Card::stat_repo
 | `SetChainLimitTillChainEnd` by a "when Summoned" effect during Chain Link 1 counts after the chain, in a later link not at all (8159, md A93) | `no_response_to_a_summon_by_an_effect_of_the_first_link` |
 | Banished because it leaves the field is not banished by the effect (23973), "cannot activate" counts for unaffected monsters (22769), own bonuses that did not apply yet come on top of a fixed ATK or DEF (19230), control for a limited time ends with a temporary banishment (17476) (md A93) | `rulings_about_banishing_immunity_atk_and_control` |
 | `Duel.NegateEffect` succeeds on a negated effect (12361), a Trap Monster Set by `Duel.ChangePosition` is not counted (24145), a card saved by a once-only protection replaces no other destruction (24071), the original ATK and DEF of a Trap Monster that left the field (16916) (md A93) | none yet |
+| A monster Summoned again from the Extra Deck by an effect has no materials of its earlier Summon (8049, md A94) | `materials_of_an_earlier_summon_are_forgotten_in_the_extra_deck` |
+| "Cannot be targeted" counts for an unaffected monster (10683, 14906, 9321), a race or attribute given with the Summon gives way to continuous changes from before (23446), an own ATK or DEF gain that a negation ends is over at once on a negated monster (24053) (md A94) | `rulings_about_targeting_races_and_gains_of_negated_monsters` |
+| `Duel.MdAttacksPastMonsters()`: a direct attack past monsters stays one when they leave in the Damage Step (12442, md A94) | none yet |
 
 `EFFECT_UNSTOPPABLE_ATTACK` (code 404, a single effect) is now admitted by the effect-support gate (its consumers in battle were
 already ported). Upstream creates `MSG_MOVE` before the card changes place and fills it in afterwards; the port builds it

@@ -3694,6 +3694,15 @@ fn md_summons_itself(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
+/// Fork extension (md A93): `Duel.MdAttacksPastMonsters()`: in the Damage Step, whether the attack is direct and the opponent
+/// had monsters to attack when the step began, also when they are gone by now (Konami Q&A 12442).
+fn md_attacks_past_monsters(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    let b = &duel(cx)?.core.battle;
+    let past = b.md_past_monsters && b.attacker.is_some() && b.attack_target.is_none();
+    cx.push_boolean(past);
+    Ok(Flow::Return)
+}
+
 /// Fork extension (md A60): `Duel.MdDeclinedByCard(codes)`, separated by commas: a no to the effect of one of these cards that waits in
 /// the GY for a phase counts for every copy its player has there.
 fn md_declined_by_card(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
@@ -4757,6 +4766,7 @@ pub fn register(state: &mut State) {
             ("MdPickRule", md_pick_rule),
             ("MdPhaseOrder", md_phase_order),
             ("MdSummonsItself", md_summons_itself),
+            ("MdAttacksPastMonsters", md_attacks_past_monsters),
             ("MdDeclinedByCard", md_declined_by_card),
             ("MdForeign", md_foreign),
             ("MdReplayAttack", md_replay_attack),

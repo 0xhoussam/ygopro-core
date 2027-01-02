@@ -240,6 +240,8 @@ pub struct Card {
     /// Upstream: `relations`: cards this card is related to, with the reset flags (`Card:CreateRelation`).
     /// Upstream: `material_cards`, in card order.
     pub(crate) material_cards: Vec<crate::ids::CardId>,
+    /// Fork (md A93): `material_cards` belong to a Summon from before the card returned to the Extra Deck.
+    pub(crate) md_stale_materials: bool,
     pub(crate) relations: std::collections::HashMap<crate::ids::CardId, u32>,
     /// Upstream: `xyz_materials` (in overlay order), `overlay_target` and `pre_overlay_target`.
     pub(crate) xyz_materials: Vec<crate::ids::CardId>,
@@ -353,6 +355,7 @@ impl Card {
             pre_overlay_target: None,
             ov_loc: None,
             material_cards: Vec::new(),
+            md_stale_materials: false,
             sendto: crate::processor::SendToParam::default(),
             temp_reason: (0, None, 0),
             replace_destroy_fieldid: None,

@@ -1303,6 +1303,8 @@ pub(crate) struct BattleState {
     pub(crate) chain_attack: bool,
     /// Fork (md A93): the attacker and the attacks it had made before, for an attack that only an effect on it allows.
     pub(crate) md_repeat_attack: Option<(CardId, u32)>,
+    /// Fork (md A93): the attack was direct although the opponent had monsters, as the Damage Step began.
+    pub(crate) md_past_monsters: bool,
     pub(crate) chain_attacker_id: u32,
     pub(crate) chain_attack_target: Option<CardId>,
     pub(crate) attack_player: bool,

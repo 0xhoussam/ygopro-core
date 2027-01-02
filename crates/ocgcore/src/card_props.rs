@@ -496,7 +496,12 @@ impl Duel {
                     && d.owner == Some(card)
                     && d.handler == Some(card)
                     && d.flag[0] & crate::chain::eflag::SINGLE_RANGE != 0;
-                !own
+                // what the Summon itself makes of it comes before the continuous effects that wait for it (23446)
+                if own {
+                    0
+                } else {
+                    2 - u8::from(d.md_with_summon)
+                }
             });
         }
         let (mut value, mut alt, mut changed) = (base, 0u64, false);

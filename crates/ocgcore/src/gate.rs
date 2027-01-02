@@ -1393,7 +1393,7 @@ impl<'a> Gate<'a> {
                 || TOSS_CODES.contains(&u64::from(d.code))
                 || self.counter_event()
                 || self.rcounter_replace()
-                || self.custom_event()
+                || self.script_event()
                 || phase_event_code(u64::from(d.code)));
         // the same registered as a single effect (Basiltrice): `field::add_effect` files it by `EFFECT_TYPE_CONTINUOUS` alone
         let global_single_continuous = global
@@ -1429,7 +1429,7 @@ impl<'a> Gate<'a> {
                 || T3_FIELD_TRIGGER_EVENTS.contains(&u64::from(d.code))
                 || self.counter_event()
                 || u64::from(d.code) == c::EVENT_MSET
-                || self.custom_event()
+                || self.script_event()
                 || phase_event_code(u64::from(d.code)));
         let global_aura = global
             && kind == c::EFFECT_TYPE_FIELD

@@ -300,6 +300,30 @@ impl Duel {
                 }
             }
         }
+        // Fork (md A93): a change of its own ATK or DEF that a negation ends is over at once if the card is negated already, and
+        // does not come back with its effects (Konami Q&A 24053)
+        let ends = self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+            && u64::from(self.cards[card_id.0 as usize].status) & c::STATUS_DISABLED != 0
+            && single
+            && flag & FLAG_INITIAL == 0
+            && matches!(
+                code64,
+                c::EFFECT_UPDATE_ATTACK
+                    | c::EFFECT_UPDATE_DEFENSE
+                    | c::EFFECT_SET_ATTACK_FINAL
+                    | c::EFFECT_SET_DEFENSE_FINAL
+            )
+            && {
+                let d = &self.effects[effect_id.0 as usize];
+                d.owner == Some(card_id)
+                    && u64::from(d.reset_flag) & c::RESET_EVENT != 0
+                    && u64::from(d.reset_flag) & c::RESET_DISABLE != 0
+            };
+        if ends {
+            return Ok(0);
+        }
+        self.effects[effect_id.0 as usize].md_with_summon = single
+            && u64::from(self.cards[card_id.0 as usize].status) & c::STATUS_SPSUMMON_STEP != 0;
         self.note_waiting_updates(effect_id, card_id);
         let field_type = kind & ty(c::EFFECT_TYPE_FIELD) != 0;
         let target = if single {

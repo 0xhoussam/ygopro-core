@@ -6,6 +6,7 @@ use crate::types::constants as c;
 use crate::types::{Location, Player, Position};
 use std::borrow::Cow;
 
+const FUSION: u32 = 7_000_001;
 const SPELL_TOKEN: u32 = 50;
 const SPELL: u32 = 51;
 const TRAP: u32 = 52;
@@ -26,6 +27,8 @@ impl Host for Data {
             c::TYPE_TRAP | c::TYPE_CONTINUOUS
         } else if code == TOKEN {
             c::TYPE_MONSTER | c::TYPE_NORMAL | c::TYPE_TOKEN
+        } else if code == FUSION {
+            c::TYPE_MONSTER | c::TYPE_FUSION
         } else {
             c::TYPE_MONSTER | c::TYPE_NORMAL
         };
@@ -4178,4 +4181,107 @@ fn rulings_about_banishing_immunity_atk_and_control() {
     let cards: Vec<_> = (0..5).map(|i| (10 + i, Location::MZONE, i)).collect();
     let (_, mut d) = original_run(&cards, &script, "", &[5, 0x1_0005]);
     assert_eq!(ran(&mut d), 63, "{:?}", d.error());
+}
+
+/// A monster that returned to the Extra Deck and is Summoned by an effect keeps neither the materials of its earlier
+/// Summon nor what it gained from them (Konami Q&A 8049, md A93); materials given to it in the Extra Deck stay.
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn materials_of_an_earlier_summon_are_forgotten_in_the_extra_deck() {
+    let script = format!(
+        "ran = 0; seen = -1
+         local check = Effect.CreateEffect(c1); check:SetType({single}); check:SetCode({material})
+         check:SetValue(function(e, c) seen = c:GetMaterialCount() end); c1:RegisterEffect(check)
+         effect(c0, {ignition}, 0, {mz}, 9, function(e)
+             e:SetOperation(function(e)
+                 c1:SetMaterial(Group.FromCards(c2))
+                 Duel.SpecialSummon(c1, {fusion}, 0, 0, true, true, {attack}, 2)
+                 if c1:GetMaterialCount() == 1 and seen == 1 then ran = ran | 1 end
+                 Duel.SendtoDeck(c1, nil, 0, {effect})
+                 if c1:IsLocation({extra}) and c1:GetMaterialCount() == 1 then ran = ran | 2 end
+                 Duel.SpecialSummon(c1, 0, 0, 0, true, true, {attack}, 2)
+                 if c1:IsLocation({mz}) and c1:GetMaterialCount() == 0 and seen == 0 then ran = ran | 4 end
+             end)
+         end)",
+        single = c::EFFECT_TYPE_SINGLE,
+        material = c::EFFECT_MATERIAL_CHECK,
+        ignition = c::EFFECT_TYPE_IGNITION,
+        mz = c::LOCATION_MZONE,
+        fusion = 0x4300_0000u32,
+        attack = c::POS_FACEUP_ATTACK,
+        effect = c::REASON_EFFECT,
+        extra = c::LOCATION_EXTRA,
+    );
+    let cards = [
+        (10, Location::MZONE, 0),
+        (FUSION, Location::EXTRA, 0),
+        (11, Location::GRAVE, 0),
+    ];
+    let (_, mut d) = original_run(&cards, &script, "", &[5]);
+    assert_eq!(ran(&mut d), 7, "{:?}", d.error());
+}
+
+/// More of Konami's rulings (md A93): "cannot be targeted" counts for an unaffected monster (10683), a race given with the
+/// Summon gives way to a continuous one that was there before (23446), and an ATK gain that a negation ends does not wait
+/// for the end of the negation (24053).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn rulings_about_targeting_races_and_gains_of_negated_monsters() {
+    let script = format!(
+        "ran = 0
+         local function one(owner, card, code, value, reset, range)
+             local e = Effect.CreateEffect(owner); e:SetType({single}); e:SetCode(code); e:SetValue(value)
+             if range then e:SetProperty({range}); e:SetRange({mz}) end
+             if reset then e:SetReset(reset) end
+             card:RegisterEffect(e); return e
+         end
+         one(c1, c1, {immune}, function(e, te) return te:GetOwner() ~= c1 end, nil, true)
+         local f = Effect.CreateEffect(c0); f:SetType({field}); f:SetCode({no_target}); f:SetRange({mz})
+         f:SetTargetRange({mz}, 0); f:SetTarget(function(e, c) return c == c1 end); f:SetValue(1); c0:RegisterEffect(f)
+         local n = Effect.CreateEffect(c0); n:SetType({field}); n:SetCode({race}); n:SetRange({mz})
+         n:SetTargetRange({mz}, {mz}); n:SetTarget(function(e, c) return c == c2 end); n:SetValue(2); c0:RegisterEffect(n)
+         effect(c0, {ignition}, 0, {mz}, 9, function(e)
+             e:SetOperation(function(e)
+                 if not c1:IsCanBeEffectTarget(e) then ran = ran | 1 end
+                 Duel.SpecialSummonStep(c2, 0, 0, 0, true, true, {attack}, 4)
+                 one(c0, c2, {race}, 4, {reset})
+                 Duel.SpecialSummonComplete()
+                 if c2:GetRace() == 2 then ran = ran | 2 end
+                 f:Reset(); n:Reset()
+                 if c2:GetRace() == 4 then ran = ran | 4 end
+                 local off = one(c0, c3, {disable}, 0, {reset}); Duel.AdjustInstantly(c3)
+                 one(c3, c3, {update}, 200, {reset} | {reset_disable}); one(c0, c3, {update}, 50, {reset})
+                 if c3:IsDisabled() and c3:GetAttack() == 50 then ran = ran | 8 end
+                 off:Reset(); Duel.AdjustInstantly(c3)
+                 if not c3:IsDisabled() and c3:GetAttack() == 50 then ran = ran | 16 end
+             end)
+         end)",
+        single = c::EFFECT_TYPE_SINGLE,
+        field = c::EFFECT_TYPE_FIELD,
+        range = crate::chain::eflag::SINGLE_RANGE,
+        mz = c::LOCATION_MZONE,
+        immune = c::EFFECT_IMMUNE_EFFECT,
+        no_target = c::EFFECT_CANNOT_BE_EFFECT_TARGET,
+        race = c::EFFECT_CHANGE_RACE,
+        ignition = c::EFFECT_TYPE_IGNITION,
+        attack = c::POS_FACEUP_ATTACK,
+        reset = c::RESET_EVENT | 0x1fe_0000,
+        disable = c::EFFECT_DISABLE,
+        update = c::EFFECT_UPDATE_ATTACK,
+        reset_disable = c::RESET_DISABLE,
+    );
+    let cards = [
+        (10, Location::MZONE, 0),
+        (11, Location::MZONE, 1),
+        (12, Location::GRAVE, 0),
+        (13, Location::MZONE, 3),
+    ];
+    let (_, mut d) = original_run(&cards, &script, "", &[5]);
+    assert_eq!(ran(&mut d), 31, "{:?}", d.error());
 }

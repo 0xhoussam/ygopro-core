@@ -2385,6 +2385,7 @@ impl Duel {
                 emit!(self, |w| {
                     w.u8(c::MSG_DAMAGE_STEP_START as u8);
                 });
+                self.core.battle.md_past_monsters = self.attack_goes_past_monsters();
                 if let Some(a) = self.core.battle.attacker {
                     self.raise_single_event(
                         a,
@@ -3574,6 +3575,26 @@ impl Duel {
                 dmg[1 - damp] = 0;
             }
         }
+    }
+
+    /// Fork (md A93): a direct attack while the opponent controls a monster it could have attacked.
+    fn attack_goes_past_monsters(&mut self) -> bool {
+        let (Some(a), None) = (self.core.battle.attacker, self.core.battle.attack_target) else {
+            return false;
+        };
+        let Some(p) = self.cards[a.0 as usize].controller else {
+            return false;
+        };
+        let monsters: Vec<CardId> = self.field.players[usize::from(1 - p.id())]
+            .mzone
+            .iter()
+            .flatten()
+            .copied()
+            .collect();
+        monsters.into_iter().any(|m| {
+            self.card_is_affected_by_effect(m, c::EFFECT_IGNORE_BATTLE_TARGET as u32)
+                .is_none()
+        })
     }
 
     /// The `EFFECT_CHANGE_BATTLE_DAMAGE` loop (`reason_card` is the card the value functions see).

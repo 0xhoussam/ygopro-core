@@ -376,6 +376,7 @@ impl Field {
             card.controller = Some(player);
             card.location = location;
             card.pzone = pzone;
+            card.md_stale_materials = location == EXTRA;
         }
         let pf = &mut self.players[idx(player)];
         match location {

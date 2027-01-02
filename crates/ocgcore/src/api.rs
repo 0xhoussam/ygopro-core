@@ -1224,6 +1224,7 @@ impl Duel {
             self.cards[m.0 as usize].reason_card = Some(card);
         }
         self.cards[card.0 as usize].material_cards = materials;
+        self.cards[card.0 as usize].md_stale_materials = false;
         for e in self.card_filter_effect(
             card,
             crate::types::constants::EFFECT_MATERIAL_CHECK as u32,

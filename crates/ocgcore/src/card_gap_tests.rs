@@ -4416,6 +4416,45 @@ fn rulings_about_banishing_immunity_atk_and_control() {
     assert_eq!(ran(&mut d), 63, "{:?}", d.error());
 }
 
+/// A Trap Monster that returns from a temporary banishment is no monster anymore and leaves at once, but "this card is
+/// destroyed while ..." still sees it (Konami Q&A 10921, md A98).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_returning_trap_monster_is_seen_before_it_leaves() {
+    let script = format!(
+        "ran = 0; watch = false
+         local own = Effect.CreateEffect(c2); own:SetType({single}); own:SetCode({selfdes}); own:SetProperty({range})
+         own:SetRange({mz}); own:SetCondition(function() return watch and c1:IsLocation({mz}) end); c2:RegisterEffect(own)
+         effect(c0, {ignition}, 0, {mz}, 9, function(e)
+             e:SetCountLimit(1); e:SetOperation(function(e)
+                 if c1:IsLocation({mz}) then ran = ran | 1 end
+                 Duel.Remove(c1, {up}, {effect} | {temporary}); watch = true; Duel.ReturnToField(c1)
+                 if c1:IsLocation({grave}) then ran = ran | 2 end
+                 if c2:IsLocation({grave}) then ran = ran | 4 end
+             end)
+         end)",
+        single = c::EFFECT_TYPE_SINGLE,
+        selfdes = c::EFFECT_SELF_DESTROY,
+        range = crate::chain::eflag::SINGLE_RANGE,
+        ignition = c::EFFECT_TYPE_IGNITION,
+        mz = c::LOCATION_MZONE,
+        grave = c::LOCATION_GRAVE,
+        up = c::POS_FACEUP,
+        effect = c::REASON_EFFECT,
+        temporary = c::REASON_TEMPORARY,
+    );
+    let cards = [
+        (10, Location::MZONE, 0),
+        (TRAP, Location::MZONE, 1),
+        (11, Location::MZONE, 2),
+    ];
+    let (_, mut d) = original_run(&cards, &script, "", &[5]);
+    assert_eq!(ran(&mut d), 7, "{:?}", d.error());
+}
+
 /// A monster that returned to the Extra Deck and is Summoned by an effect keeps neither the materials of its earlier
 /// Summon nor what it gained from them (Konami Q&A 8049, md A93); materials given to it in the Extra Deck stay.
 #[test]

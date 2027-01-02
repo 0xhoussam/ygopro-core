@@ -2982,6 +2982,11 @@ impl Duel {
                     && self.cards[target.0 as usize].location == MZONE
                     && self.cards[target.0 as usize].data.card_type as u64 & c::TYPE_MONSTER == 0
                 {
+                    // Fork (md A98): "this card is destroyed while ..." sees it on the field before it is sent away (Konami
+                    // Q&A 10921)
+                    if self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
+                        self.adjust_self_destroy_set();
+                    }
                     self.send_to_grave(vec![target], c::REASON_RULE as u32, None, None);
                     self.adjust_disable_check_list();
                     return Flow::Next;

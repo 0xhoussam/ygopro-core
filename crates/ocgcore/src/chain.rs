@@ -54,6 +54,8 @@ pub(crate) mod eflag {
     pub const FLAG2_CONTINUOUS_EQUIP: u32 = 0x0001;
     pub const FLAG2_COF: u32 = 0x0002;
     pub const FLAG2_CHECK_SIMULTANEOUS: u32 = 0x0004;
+    /// Fork (md A100): activated once for each event of a chain, also with `DELAY` (Konami Q&A 11846)
+    pub const FLAG2_MD_EACH_EVENT: u32 = 0x2000_0000;
     pub const FLAG2_FORCE_ACTIVATE_LOCATION: u32 = 0x4000_0000;
 }
 
@@ -2335,6 +2337,7 @@ impl Duel {
         // events (Konami Q&A 18253, and 17438 for an optional one); without the flag once for each event
         if act
             && flags & eflag::DELAY != 0
+            && flag2 & eflag::FLAG2_MD_EACH_EVENT == 0
             && u64::from(ev.event_code) != c::EVENT_CHAINING
             && self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
             && self.join_trigger(e, ev, forced, was_just_sent)

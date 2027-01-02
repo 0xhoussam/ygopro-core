@@ -5134,3 +5134,68 @@ fn a_protection_stops_while_the_monster_is_unaffected_by_its_card() {
     let (log, mut d) = original_run(&cards, &script, "", &[5]);
     assert_eq!(ran(&mut d), 121, "{:?} {log:?}", d.error());
 }
+
+/// Two departures in one chain are one activation of an "if" effect, but two of an effect that counts each of them (Konami Q&A
+/// 11846).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn an_effect_can_count_each_event_of_a_chain() {
+    for (flag2, want) in [(0, 1), (0x2000_0000, 2)] {
+        let script = format!(
+            "ran = 0
+             effect(c0, {trigger}, {code}, {mz}, 1, function(e)
+                 e:SetProperty({delay}, {flag2}); e:SetOperation(function() ran = ran + 1 end)
+             end)
+             effect(c1, {ignition}, 0, {mz}, 1, function(e)
+                 e:SetCountLimit(1); e:SetOperation(function()
+                     Duel.SendtoGrave(c2, {reason}); Duel.BreakEffect(); Duel.SendtoGrave(c3, {reason})
+                 end)
+             end)",
+            trigger = c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_TRIGGER_F,
+            code = c::EVENT_TO_GRAVE,
+            delay = 0x1_0000,
+            ignition = c::EFFECT_TYPE_IGNITION,
+            mz = c::LOCATION_MZONE,
+            reason = c::REASON_EFFECT,
+        );
+        let cards = [
+            (10, Location::MZONE, 0),
+            (11, Location::MZONE, 1),
+            (12, Location::MZONE, 2),
+            (13, Location::MZONE, 3),
+        ];
+        let (log, mut d) = original_run(&cards, &script, "", &[5, 0, 0]);
+        assert_eq!(ran(&mut d), want, "{flag2}: {:?} {log:?}", d.error());
+    }
+}
+
+/// An "if" effect whose condition was met answers after the chain wherever the monster is then, also for the player who took
+/// control of it (Konami Q&A 11752).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_trigger_moves_to_the_new_controller() {
+    let script = format!(
+        "ran = 0
+         effect(c0, {trigger}, {code}, {mz}, 1, function(e)
+             e:SetProperty({delay}); e:SetCondition(function() return c0:IsControler(0) end)
+             e:SetOperation(function(_, tp) ran = ran + 1 + tp end)
+         end)
+         effect(c1, {ignition}, 0, {mz}, 1, function(e)
+             e:SetCountLimit(1); e:SetOperation(function() Duel.GetControl(c0, 1) end)
+         end)",
+        trigger = c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_TRIGGER_O,
+        code = c::EVENT_CHAINING,
+        delay = 0x1_0000,
+        ignition = c::EFFECT_TYPE_IGNITION,
+        mz = c::LOCATION_MZONE,
+    );
+    let cards = [(10, Location::MZONE, 0), (11, Location::MZONE, 1)];
+    let (log, mut d) = original_run(&cards, &script, "", &[5, 1]);
+    assert_eq!(ran(&mut d), 2, "{:?} {log:?}", d.error());
+}

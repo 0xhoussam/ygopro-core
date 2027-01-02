@@ -5877,7 +5877,7 @@ fn a_victory_comes_before_the_other_waiting_effects() {
         draw = c::EVENT_DRAW,
         to_hand = c::EVENT_TO_HAND,
         delay = 0x1_0000,
-        wins = crate::chain::eflag::FLAG2_MD_WINS,
+        wins = crate::chain::eflag::FLAG2_MD_FIRST,
         ignition = c::EFFECT_TYPE_IGNITION,
         effect = c::REASON_EFFECT,
         mz = c::LOCATION_MZONE,
@@ -5886,4 +5886,51 @@ fn a_victory_comes_before_the_other_waiting_effects() {
     let (log, mut d) = original_run(&cards, &script, "", &[5]);
     // in the chain, then by the normal draw of the next turn
     assert_eq!(ran(&mut d), 2121, "{:?} {log:?}", d.error());
+}
+
+/// Cards destroyed together: one that may be placed in the Spell & Trap Zone takes a zone freed by the others (Konami Q&A
+/// 23404). A card destroyed "and banished" is banished in spite of its own "cards cannot be banished" (13944).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn what_a_destruction_frees_or_ends_counts_for_it() {
+    for (own, want) in [(true, c::LOCATION_REMOVED), (false, c::LOCATION_GRAVE)] {
+        let script = format!(
+            "ran = 0
+             local w = Effect.CreateEffect(c2); w:SetType({field}); w:SetCode({cannot_remove}); w:SetRange({mz})
+             w:SetProperty({player_target}); w:SetTargetRange(1, 1); c2:RegisterEffect(w)
+             local r = Effect.CreateEffect(c1); r:SetType({single}); r:SetCode({redirect}); r:SetProperty({no_disable})
+             r:SetOperation(function() end); c1:RegisterEffect(r)
+             effect(c0, {ignition}, 0, {mz}, 1, function(e)
+                 e:SetCountLimit(1); e:SetOperation(function()
+                     Duel.Destroy({own} and c2 or c3, {effect}, {removed})
+                     ran = ({own} and c2 or c3):GetLocation()
+                     Duel.Destroy(Duel.GetFieldGroup(0, {sz}, 0) + c1, {effect})
+                     if c1:IsLocation({sz}) then ran = ran + 1000 end
+                 end)
+             end)",
+            field = c::EFFECT_TYPE_FIELD,
+            single = c::EFFECT_TYPE_SINGLE,
+            cannot_remove = c::EFFECT_CANNOT_REMOVE,
+            player_target = crate::effect_logic::flag::PLAYER_TARGET,
+            redirect = c::EFFECT_TO_GRAVE_REDIRECT_CB,
+            no_disable = 0x400,
+            ignition = c::EFFECT_TYPE_IGNITION,
+            effect = c::REASON_EFFECT,
+            removed = c::LOCATION_REMOVED,
+            mz = c::LOCATION_MZONE,
+            sz = c::LOCATION_SZONE,
+        );
+        let mut cards: Vec<_> = (0..4).map(|i| (10 + i, Location::MZONE, i)).collect();
+        cards.extend((0..5).map(|i| (20 + i, Location::SZONE, i)));
+        let (log, mut d) = original_run(&cards, &script, "", &[5, 1]);
+        assert_eq!(
+            ran(&mut d),
+            1000 + i64::try_from(want).unwrap(),
+            "{own}: {:?} {log:?}",
+            d.error()
+        );
+    }
 }

@@ -58,8 +58,8 @@ pub(crate) mod eflag {
     pub const FLAG2_MD_EACH_EVENT: u32 = 0x2000_0000;
     /// Fork (md A101): a continuous effect its player may leave out; those that must be applied come first (Konami Q&A 7516).
     pub const FLAG2_MD_OPTIONAL: u32 = 0x0800_0000;
-    /// Fork (md A102): a continuous effect that wins the Duel, applied before the others that wait with it (Konami Q&A 11350).
-    pub const FLAG2_MD_WINS: u32 = 0x0400_0000;
+    /// Fork (md A102): a continuous effect applied before the others that wait with it, as a victory (Konami Q&A 11350, 23774).
+    pub const FLAG2_MD_FIRST: u32 = 0x0400_0000;
     /// Fork (md A100): the value function only computes, so it may be asked at any time.
     pub const FLAG2_MD_PURE_VALUE: u32 = 0x1000_0000;
     pub const FLAG2_FORCE_ACTIVATE_LOCATION: u32 = 0x4000_0000;
@@ -2200,7 +2200,7 @@ impl Duel {
         }
         let mut waiting: Vec<_> = tp.drain(..).chain(ntp.drain(..)).collect();
         waiting.sort_by_key(|ch| {
-            self.effects[ch.triggering_effect.0 as usize].flag[1] & eflag::FLAG2_MD_WINS == 0
+            self.effects[ch.triggering_effect.0 as usize].flag[1] & eflag::FLAG2_MD_FIRST == 0
         });
         for ch in waiting {
             self.core.chains.sub_solving_continuous.push(ch);
@@ -3620,7 +3620,7 @@ impl Duel {
                 // continuous effects with `EFFECT_FLAG_DELAY` that were queued while the chain link was resolving run now
                 let tp = self.infos.turn_player.id();
                 let wins = |d: &Self, ch: &Chain| {
-                    d.effects[ch.triggering_effect.0 as usize].flag[1] & eflag::FLAG2_MD_WINS != 0
+                    d.effects[ch.triggering_effect.0 as usize].flag[1] & eflag::FLAG2_MD_FIRST != 0
                 };
                 let mut waiting = std::mem::take(&mut self.core.chains.delayed_continuous_tp);
                 let (won, later): (Vec<_>, Vec<_>) = (self

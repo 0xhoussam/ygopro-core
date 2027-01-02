@@ -168,7 +168,9 @@ is created, via the `emit!` macro, and at the end of `process`; `Card::stat_repo
 | A win by an effect beats LP 0 (233, 6184), forced continuous effects come before optional ones (7516, `FLAG2_MD_OPTIONAL`, md A101) | `a_win_by_effect_beats_lp_and_forced_effects_beat_optional_ones` |
 | What the cost of a Special Summon procedure destroys goes before the monster arrives (7970, md A101) | `a_summoning_cost_destroys_before_the_monster_arrives` |
 | What a negated Trap Monster activated stays negated when it is Set back (24426, md A102) | `a_negated_trap_monster_that_is_set_back_stays_negated` |
-| A victory comes before the other waiting continuous effects (11350, `FLAG2_MD_WINS`, md A102) | `a_victory_comes_before_the_other_waiting_effects` |
+| A victory comes before the other waiting continuous effects (11350, `FLAG2_MD_FIRST`, md A102) | `a_victory_comes_before_the_other_waiting_effects` |
+| A card that may be placed in the Spell & Trap Zone takes a zone freed by the same destruction (23404); a card destroyed "and banished" is banished in spite of its own "cannot be banished" (13944, md A103) | `what_a_destruction_frees_or_ends_counts_for_it` |
+| A "banish it when it leaves the field" gained from another card does not apply (15900); `Duel.MdMonstersBefore` and zone counts without the materials, for Kaiser Colosseum (24056, 24035, md A103) | no test of its own: checked in the game |
 | "Macro Cosmos" or "Banisher of the Light" leaving together with other cards banishes none of them (14592, 22222, 6175): already so upstream | `a_banisher_that_leaves_together_banishes_nothing` |
 
 `EFFECT_UNSTOPPABLE_ATTACK` (code 404, a single effect) is now admitted by the effect-support gate (its consumers in battle were

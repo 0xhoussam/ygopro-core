@@ -981,6 +981,11 @@ impl Duel {
                 Flow::Next
             }
             SendToStep::Next => {
+                if *cvit == 0 && self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
+                    // Fork (md A103): a card that may be placed in the Spell & Trap Zone instead goes last, so it can take
+                    // a zone another card of the same group has just left (Konami Q&A 23404)
+                    cv.sort_by_key(|id| self.cards[id.0 as usize].sendto.check_cb);
+                }
                 if *cvit == cv.len() {
                     return Flow::goto(SendToStep::DeckTop);
                 }
@@ -2308,6 +2313,12 @@ impl Duel {
         }
         let mut redirects = 0u64;
         for e in self.card_filter_effect(card, c::EFFECT_LEAVE_FIELD_REDIRECT as u32, false) {
+            // Fork (md A103): an effect gained from another card is gone once the card leaves (Konami Q&A 15900)
+            if self.effects[e.0 as usize].copy_id != 0
+                && self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+            {
+                continue;
+            }
             let redirect = self.effect_get_value(e, Some(card), &[i64::from(reason)]) as u64;
             let p = self.effect_handler_player(e);
             let ef = c::REASON_EFFECT as u32;

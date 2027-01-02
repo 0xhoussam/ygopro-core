@@ -3144,6 +3144,9 @@ impl Duel {
             self.field.players[0].used_location,
             self.field.players[1].used_location,
         ];
+        let before = self.count_monsters_before(exclude);
+        // the cards are gone for the limits too, as in `location_count_fromex` (md A103)
+        let saved_mzone = [self.field.players[0].mzone, self.field.players[1].mzone];
         if let Some(ex) = exclude {
             let default_loc = if self
                 .field
@@ -3160,6 +3163,14 @@ impl Duel {
                         used |= 1 << i;
                     }
                 }
+                if self
+                    .field
+                    .is_flag(crate::types::constants::DUEL_MD_CHAIN_EFFECT)
+                {
+                    for slot in &mut self.field.players[p].mzone {
+                        *slot = slot.filter(|c| !ex.contains(c));
+                    }
+                }
                 self.field.players[p].used_location = used | (saved[p] & 0xff00);
             }
         }
@@ -3171,9 +3182,30 @@ impl Duel {
             reason,
             zone,
         );
-        self.field.players[0].used_location = saved[0];
-        self.field.players[1].used_location = saved[1];
+        for p in 0..2 {
+            self.field.players[p].used_location = saved[p];
+            self.field.players[p].mzone = saved_mzone[p];
+        }
+        self.core.monsters_before = before;
         r
+    }
+
+    /// Notes how many monsters there are before some are left out of the count; the previous note.
+    fn count_monsters_before(&mut self, exclude: Option<&[CardId]>) -> Option<[usize; 2]> {
+        let before = self.core.monsters_before;
+        if exclude.is_some() && before.is_none() {
+            self.core.monsters_before =
+                Some([0, 1].map(|p: usize| self.field.players[p].mzone.iter().flatten().count()));
+        }
+        before
+    }
+
+    /// `Duel.MdMonstersBefore`: the monsters `player` controls, those left out of a zone count included.
+    pub(crate) fn monsters_before(&self, player: usize) -> usize {
+        (self.core.monsters_before).map_or_else(
+            || self.field.players[player].mzone.iter().flatten().count(),
+            |n| n[player],
+        )
     }
 
     /// Counts the Monster Zones as if `cards` had left them, until [`Self::refill`].
@@ -3212,6 +3244,7 @@ impl Duel {
             self.field.players[1].used_location,
         ];
         let saved_mzone = [self.field.players[0].mzone, self.field.players[1].mzone];
+        let before = self.count_monsters_before(exclude);
         if let Some(ex) = exclude {
             let default_loc = if self.field.is_flag(k::DUEL_3_COLUMNS_FIELD) {
                 0x1111
@@ -3255,6 +3288,7 @@ impl Duel {
             self.field.players[p].used_location = saved_used[p];
             self.field.players[p].mzone = saved_mzone[p];
         }
+        self.core.monsters_before = before;
         r
     }
 

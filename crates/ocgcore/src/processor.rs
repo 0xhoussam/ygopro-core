@@ -1614,6 +1614,8 @@ pub(crate) struct Core {
     /// Fork extension (md): the `chain_id` of the solving link `MSG_NO_CANDIDATE` has reported,
     /// cleared when the link finishes.
     pub(crate) no_candidate_sent: Option<u16>,
+    /// Fork (md A103): how many monsters each player controls, while zones are counted as if some of them had left.
+    pub(crate) monsters_before: Option<[usize; 2]>,
     /// Fork extension (md): the `MSG_SEARCH_SHORT` payloads of the solving link, cleared when it
     /// finishes.
     pub(crate) short_searches: Vec<(u8, u16, u16, u8)>,

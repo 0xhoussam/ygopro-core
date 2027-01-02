@@ -4097,6 +4097,16 @@ fn md_look(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(flow)
 }
 
+/// Fork extension (md A103): `Duel.MdMonstersBefore(player)`: the monsters `player` controls. While zones are counted as if
+/// materials or Tributes had left, those still count here (Konami Q&A 24056, 24035).
+fn md_monsters_before(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    cx.check_count(1)?;
+    let p = u8::from_lua(cx, 1)?;
+    let n = duel(cx)?.monsters_before(usize::from(p.min(1)));
+    cx.push_integer(i64::try_from(n).unwrap_or(i64::MAX));
+    Ok(Flow::Return)
+}
+
 /// `Duel.BreakEffect()`.
 fn break_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
@@ -4778,6 +4788,7 @@ pub fn register(state: &mut State) {
             ("MdOptions", md_options),
             ("MdLoseLP", md_lose_lp),
             ("MdLook", md_look),
+            ("MdMonstersBefore", md_monsters_before),
             ("MdSummonOrSet", md_summon_or_set),
             ("MdNothing", md_nothing),
             ("MdPickRule", md_pick_rule),

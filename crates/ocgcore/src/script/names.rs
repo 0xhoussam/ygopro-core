@@ -470,6 +470,7 @@ pub(crate) const DUEL: &[&str] = &[
     "MdOptions",
     "MdLoseLP",
     "MdLook",
+    "MdMonstersBefore",
     "MdSummonOrSet",
     "MdNothing",
     "MdPickRule",

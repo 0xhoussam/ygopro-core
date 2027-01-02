@@ -784,6 +784,11 @@ impl Duel {
                         self.cards[id.0 as usize].sendto.position,
                     );
                     let _ = pos;
+                    if dest == c::LOCATION_REMOVED && self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
+                        // Fork (md A103): "destroy it and banish it": its own "cards cannot be banished" has ended with the
+                        // destruction (Konami Q&A 13944)
+                        self.card_enable_field_effect(id, false);
+                    }
                     let card_re = self.cards[id.0 as usize].reason_effect;
                     let ok = if dest == c::LOCATION_HAND
                         || dest == c::LOCATION_DECK

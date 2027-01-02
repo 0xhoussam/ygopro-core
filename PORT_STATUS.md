@@ -107,6 +107,7 @@ is created, via the `emit!` macro, and at the end of `process`; `Card::stat_repo
 | `effect::is_activateable` refuses a second copy of a card that only one can be controlled of (`check_unique_onfield`), as upstream; the check was missing | `a_second_copy_of_a_unique_card_cannot_be_activated` |
 | A value function asked about no particular monster (`Card.IsCanBeFusionMaterial()`, ...) gets nil for it, as upstream; the argument was left out | `a_monster_that_is_not_there_is_nil_for_a_value` |
 | A card that went back to the Deck, or face-down to the Extra Deck, activates no trigger effect about what happened to it ("if this card leaves the field"), except one about returning there (md A84) | `a_card_back_in_the_deck_does_not_trigger` |
+| `Duel.AnnounceLevel` and `Duel.AnnounceNumber` ask also when one answer is left, as the original does; of a range (`Duel.AnnounceNumberRange`, "how many") it is taken without a question while an effect resolves (md A85) | `a_question_with_one_answer_is_not_asked` |
 | `Card.IsPreviousLocation(LOCATION_PZONE)` looks at the previous Pendulum Zone, as upstream | none |
 
 `EFFECT_UNSTOPPABLE_ATTACK` (code 404, a single effect) is now admitted by the effect-support gate (its consumers in battle were

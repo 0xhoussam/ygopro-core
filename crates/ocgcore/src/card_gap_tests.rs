@@ -1686,11 +1686,14 @@ fn a_question_with_one_answer_is_not_asked() {
         asked_in(&place, question)
     };
     assert_eq!(asked("assert(Duel.SelectOption(tp,20)==0)"), 0);
-    assert_eq!(asked("assert(Duel.AnnounceNumber(tp,4)==4)"), 0);
+    assert_eq!(asked("assert(Duel.AnnounceNumber(tp,4)==4)"), 1);
+    assert_eq!(asked("assert(Duel.AnnounceNumberRange(tp,4,4)==4)"), 0);
+    // a Level or one of some named numbers is asked for all the same (md A85)
+    assert_eq!(asked("assert(Duel.AnnounceLevel(tp,4,5,5)==4)"), 1);
     assert_eq!(asked("Duel.SelectOption(tp,20,30)"), 1);
     assert_eq!(asked("Duel.AnnounceNumber(tp,4,5)"), 1);
     // the number of a cost, while the effect is activated, is asked for all the same (md A83)
-    let number = "assert(Duel.AnnounceNumber(tp,4)==4)";
+    let number = "assert(Duel.AnnounceNumberRange(tp,4,4)==4)";
     let target = format!(
         "e:SetTarget(function(e,tp,eg,ep,ev,re,r,rp,chk)
              if chk==0 then return true end {number}

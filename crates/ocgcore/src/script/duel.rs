@@ -2198,7 +2198,7 @@ fn rps_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
-/// `Duel.AnnounceNumber(player, ...)`.
+/// `Duel.AnnounceNumber(player, ...)`: asked also when one number is left (md A85).
 fn announce_number(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
     cx.check_count(2)?;
@@ -2208,10 +2208,6 @@ fn announce_number(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         options.push(u64::from_lua(cx, -1)?);
         Ok(())
     })?;
-    // the number of a cost is asked for all the same
-    if duel(cx)?.chain_solving() && duel(cx)?.take_only_answer(&options) {
-        return announce_number_done(cx);
-    }
     duel(cx)?.tell_asker();
     duel(cx)?.start_announce_number(player, options);
     Ok(Flow::YieldThen(announce_number_done))
@@ -2225,8 +2221,17 @@ fn announce_number_done(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     Ok(Flow::Return)
 }
 
-/// `Duel.AnnounceNumberRange(player[, min[, max[, excluded...]]])` (also `Duel.AnnounceLevel`).
+/// `Duel.AnnounceNumberRange(player[, min[, max[, excluded...]]])`.
 fn announce_number_range(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    announce_range(cx, false)
+}
+
+/// `Duel.AnnounceLevel(player[, min[, max[, excluded...]]])`: a Level is asked for also when only one is left (md A85).
+fn announce_level(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
+    announce_range(cx, true)
+}
+
+fn announce_range(cx: &mut Cx<'_>, level: bool) -> Result<Flow, ScriptError> {
     cx.check_action_permission()?;
     cx.check_count(1)?;
     let player = u8::from_lua(cx, 1)?;
@@ -2253,7 +2258,7 @@ fn announce_number_range(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         return Ok(Flow::Return);
     }
     // the number of a cost is asked for all the same
-    if duel(cx)?.chain_solving() && duel(cx)?.take_only_answer(&options) {
+    if !level && duel(cx)?.chain_solving() && duel(cx)?.take_only_answer(&options) {
         return announce_number_done(cx);
     }
     duel(cx)?.tell_asker();
@@ -4801,7 +4806,7 @@ pub fn register(state: &mut State) {
             ("SelectReleaseGroupEx", select_release_group_ex),
             ("SelectCardsFromCodes", select_cards_from_codes),
             ("AnnounceNumberRange", announce_number_range),
-            ("AnnounceLevel", announce_number_range),
+            ("AnnounceLevel", announce_level),
             ("AnnounceType", announce_type),
             ("AnnounceCoin", announce_coin),
             ("GetEnvironment", get_environment),

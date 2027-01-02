@@ -4869,3 +4869,40 @@ fn a_trap_in_the_gy_is_no_monster_summoned_from_the_gy() {
         assert_eq!(ran(&mut d), want, "{code}: {:?}", d.error());
     }
 }
+
+/// A player who cannot Set Spells/Traps cannot turn a monster face-down that is also a Trap (Konami Q&A 17852), but one that is
+/// not treated as a Trap they can (17851) (md A99).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_trap_monster_is_not_turned_down_by_a_player_who_cannot_set_traps() {
+    let both = c::TYPE_NORMAL | c::TYPE_TRAP;
+    for (kind, barred, want) in [(both, false, 1), (both, true, 2), (c::TYPE_NORMAL, true, 1)] {
+        let script = format!(
+            "ran = 0
+             effect(c0, {ignition}, 0, {mz}, 1, function(e)
+                 e:SetCountLimit(1); e:SetOperation(function()
+                     c1:AddMonsterAttribute({kind})
+                     Duel.SpecialSummon(c1, 0, 0, 0, true, true, {attack})
+                     if {barred} then
+                         local e1 = Effect.CreateEffect(c0)
+                         e1:SetType({field}); e1:SetProperty({player}); e1:SetCode({sset}); e1:SetTargetRange(1, 0)
+                         Duel.RegisterEffect(e1, 0)
+                     end
+                     ran = c1:IsLocation({mz}) and (c1:IsCanTurnSet() and 1 or 2) or 0
+                 end)
+             end)",
+            ignition = c::EFFECT_TYPE_IGNITION,
+            mz = c::LOCATION_MZONE,
+            attack = c::POS_FACEUP_ATTACK,
+            field = c::EFFECT_TYPE_FIELD,
+            player = 0x800, // EFFECT_FLAG_PLAYER_TARGET
+            sset = c::EFFECT_CANNOT_SSET,
+        );
+        let cards = [(10, Location::MZONE, 0), (TRAP, Location::GRAVE, 0)];
+        let (_, mut d) = original_run(&cards, &script, "", &[5]);
+        assert_eq!(ran(&mut d), want, "{kind} {barred}: {:?}", d.error());
+    }
+}

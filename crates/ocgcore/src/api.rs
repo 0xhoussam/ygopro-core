@@ -4788,6 +4788,13 @@ impl Duel {
         {
             return false;
         }
+        // md A99: a monster that is also a Trap Card would be Set as a Trap, so a player who cannot
+        // Set Spells/Traps cannot turn it face-down (Konami Q&A 17852; 17851 for the other kind).
+        if u64::from(self.card_get_type(card)) & c::TYPE_TRAPMONSTER != 0
+            && self.sset_blocked(card, player)
+        {
+            return false;
+        }
         self.card_is_affected_by_effect(card, c::EFFECT_CANNOT_TURN_SET as u32)
             .is_none()
             && self

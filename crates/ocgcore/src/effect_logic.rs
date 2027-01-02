@@ -975,7 +975,7 @@ impl Duel {
     /// Upstream: `effect::is_immuned(card)`: whether a cached immune effect of `card` protects it from `e`.
     pub(crate) fn effect_is_immuned(&mut self, e: EffectId, card: CardId) -> bool {
         for pe in self.cards[card.0 as usize].immune_effect.clone() {
-            if self.negation_was_first(e, pe) {
+            if self.negation_was_first(e, pe) || self.protection_is_kept_off(pe, card) {
                 continue;
             }
             if self.effect_is_available(pe)
@@ -992,6 +992,38 @@ impl Duel {
             }
         }
         false
+    }
+
+    /// Fork (md A100): a protection that another card keeps giving a monster ends while a further protection makes the monster
+    /// unaffected by that card (Konami Q&A 11947, 12261). Of two that shut out each other the first one stays.
+    fn protection_is_kept_off(&mut self, protection: EffectId, card: CardId) -> bool {
+        let all = self.cards[card.0 as usize].immune_effect.clone();
+        if all.len() < 2
+            || !self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+            || self.effects[protection.0 as usize].kind & t(c::EFFECT_TYPE_SINGLE) != 0
+        {
+            return false;
+        }
+        let id = self.effects[protection.0 as usize].id;
+        all.into_iter().any(|other| {
+            other != protection
+                && self.protects_from(other, protection, card)
+                && (self.effects[other.0 as usize].id < id
+                    || self.effects[other.0 as usize].kind & t(c::EFFECT_TYPE_SINGLE) != 0
+                    || !self.protects_from(protection, other, card))
+        })
+    }
+
+    fn protects_from(&mut self, protection: EffectId, e: EffectId, card: CardId) -> bool {
+        self.effect_is_available(protection)
+            && self.effects[protection.0 as usize].value != 0
+            && self.effect_check_value_condition(
+                protection,
+                &[
+                    crate::effects::CArg::Effect(Some(e)),
+                    crate::effects::CArg::Card(card),
+                ],
+            )
     }
 
     /// Fork (md A94): a monster whose own text makes it unaffected is negated by a continuous effect that was there before it

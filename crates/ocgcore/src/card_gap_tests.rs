@@ -5092,3 +5092,45 @@ fn a_card_added_to_the_hand_later_in_the_chain_answers_the_summon() {
         assert_eq!(ran(&mut d), want, "{added}: {:?} {log:?}", d.error());
     }
 }
+
+/// A protection given by a card stops while the monster is unaffected by that card (Konami Q&A 11947, 12261), and is back when
+/// that is over.
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_protection_stops_while_the_monster_is_unaffected_by_its_card() {
+    let script = format!(
+        "ran = 0
+         effect(c1, {ignition}, 0, {mz}, 1, function(e)
+             e:SetCountLimit(1); e:SetOperation(function()
+                 local seen = Effect.CreateEffect(c2); seen:SetType({single}); seen:SetCode(1)
+                 local function shown() ran = ran * 10 + (c0:IsImmuneToEffect(seen) and 1 or 2) end
+                 local a = Effect.CreateEffect(c1); a:SetType({field}); a:SetCode({immune})
+                 a:SetTargetRange({mz}, 0); a:SetTarget(function(_, c) return c == c0 end)
+                 a:SetValue(function(_, te) return te:GetOwner() == c2 end)
+                 Duel.RegisterEffect(a, 0)
+                 Duel.AdjustInstantly(); shown()
+                 local b = Effect.CreateEffect(c3); b:SetType({single}); b:SetCode({immune})
+                 b:SetValue(function(_, te) return te:GetOwner() == c1 end)
+                 c0:RegisterEffect(b)
+                 Duel.AdjustInstantly(); shown()
+                 b:Reset(); Duel.AdjustInstantly(); shown()
+             end)
+         end)",
+        ignition = c::EFFECT_TYPE_IGNITION,
+        mz = c::LOCATION_MZONE,
+        single = c::EFFECT_TYPE_SINGLE,
+        field = c::EFFECT_TYPE_FIELD,
+        immune = c::EFFECT_IMMUNE_EFFECT,
+    );
+    let cards = [
+        (10, Location::MZONE, 0),
+        (11, Location::MZONE, 1),
+        (12, Location::MZONE, 2),
+        (13, Location::MZONE, 3),
+    ];
+    let (log, mut d) = original_run(&cards, &script, "", &[5]);
+    assert_eq!(ran(&mut d), 121, "{:?} {log:?}", d.error());
+}

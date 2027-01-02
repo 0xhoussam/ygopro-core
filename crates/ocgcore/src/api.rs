@@ -1315,6 +1315,33 @@ impl Duel {
             .is_empty()
     }
 
+    /// Whether the monster whose attack was declared can go on with it. Fork (md A96): until the whole chain is resolved it is
+    /// the attacking monster also under a "cannot attack" effect applied in the chain (Konami Q&A 24306); only its position
+    /// counts then (a negated attack has `STATUS_ATTACK_CANCELED`).
+    pub(crate) fn card_can_go_on_attacking(&mut self, card: CardId) -> bool {
+        use crate::types::constants as k;
+        if !self.field.is_flag(k::DUEL_MD_CHAIN_EFFECT) || self.core.chains.current_chain.is_empty()
+        {
+            return self.card_is_capable_attack(card);
+        }
+        // ending the Battle Phase ends the attack at once (Konami Q&A 14168)
+        let turn_player = self.infos.turn_player.id();
+        if !self
+            .filter_player_effect(turn_player, k::EFFECT_SKIP_BP)
+            .is_empty()
+        {
+            return false;
+        }
+        let c = &self.cards[card.0 as usize];
+        let position = u64::from(c.position);
+        c.status & k::STATUS_ATTACK_CANCELED as u32 == 0
+            && (position & k::POS_FACEUP_ATTACK != 0
+                || (position & k::POS_FACEUP_DEFENSE != 0
+                    && self
+                        .card_is_affected_by_effect(card, k::EFFECT_DEFENSE_ATTACK as u32)
+                        .is_some()))
+    }
+
     /// Upstream: `field::summon` (`Processors::SummonRule`) and, with `set`, `field::mset` (`Processors::MonsterSet`).
     pub(crate) fn queue_summon(
         &mut self,
@@ -3240,6 +3267,18 @@ impl Duel {
         reason: u32,
         zone: u32,
     ) -> (i32, u32) {
+        // Fork (md A96): how many zones a player can fill is a count (`LOCATION_REASON_COUNT`) for the effects that force a
+        // zone: "from the leftmost one on" allows several monsters (Konami Q&A 24317, 24318)
+        let all = self
+            .field
+            .is_flag(crate::types::constants::DUEL_MD_CHAIN_EFFECT)
+            && reason == crate::zones::LOCATION_REASON_TOFIELD
+            && zone == 0xff;
+        let reason = if all {
+            reason | crate::zones::LOCATION_REASON_COUNT
+        } else {
+            reason
+        };
         self.useable_count_other(None, player, location, uplayer, reason, zone)
     }
 
@@ -6372,6 +6411,16 @@ impl Duel {
                 (c::EFFECT_COUNTER_PERMIT + u64::from(ct & 0xffff)) as u32,
                 false,
             ) {
+                // Fork (md A96): a negated card does not have the effect that lets it hold counters, so none are placed on
+                // it (Konami Q&A 22530); it still counts as a card that can hold them (22526), which is asked with 0
+                if count > 0
+                    && loc == 0
+                    && u64::from(self.cards[i].status) & c::STATUS_DISABLED != 0
+                    && self.effects[e.0 as usize].owner == Some(card)
+                    && self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+                {
+                    continue;
+                }
                 let prange = self.effects[e.0 as usize].value as u32;
                 if loc != 0 {
                     check = loc & prange != 0;
@@ -6992,7 +7041,12 @@ impl Duel {
         if self.effect_replace_check(c::EFFECT_LPCOST_REPLACE as u32, &evt) {
             return true;
         }
-        val <= self.field.players[usize::from(player)].lp
+        let p = usize::from(player);
+        let ok = val + self.core.md_lp_reserved[p] <= self.field.players[p].lp;
+        if ok && self.core.md_lp_reserving {
+            self.core.md_lp_reserved[p] += val;
+        }
+        ok
     }
 
     pub(crate) fn life_points(&self, player: u8) -> Option<i32> {

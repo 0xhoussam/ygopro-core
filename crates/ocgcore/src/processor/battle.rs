@@ -783,8 +783,10 @@ impl Duel {
         let in_damage = self.infos.phase == c::PHASE_DAMAGE as u32
             || self.infos.phase == c::PHASE_DAMAGE_CAL as u32;
         if !in_damage {
-            let capable =
-                self.card_is_capable_attack(attacker) && !self.repeat_attack_lost(attacker);
+            let resolving = self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+                && !self.core.chains.current_chain.is_empty();
+            let capable = self.card_can_go_on_attacking(attacker)
+                && (resolving || !self.repeat_attack_lost(attacker));
             let k = &self.cards[attacker.0 as usize];
             if !capable
                 || k.controller != k.attack_controler
@@ -1179,7 +1181,7 @@ impl Duel {
         let Some(attacker) = self.core.battle.attacker else {
             return false;
         };
-        if !self.card_is_capable_attack(attacker)
+        if !self.card_can_go_on_attacking(attacker)
             || self.cards[attacker.0 as usize].status as u64 & c::STATUS_ATTACK_CANCELED != 0
         {
             return false;
@@ -2650,7 +2652,8 @@ impl Duel {
                 for p in 0..2u8 {
                     let amount = self.core.battle.battle_damage[usize::from(p)];
                     if amount > 0 {
-                        let (reason, reason_effect) = if damchange.is_some() {
+                        // (only what the opponent takes is effect damage, see `calculate_battle_damage`)
+                        let (reason, reason_effect) = if damchange.is_some() && p != rp {
                             (c::REASON_EFFECT as u32, damchange)
                         } else {
                             (c::REASON_BATTLE as u32, None)
@@ -2983,17 +2986,27 @@ impl Duel {
                     );
                     self.raise_event_cards(Some(ed), c::EVENT_DESTROYED as u32, None, 0, 0, 0, 0);
                 }
-                self.raise_single_event(
-                    attacker,
-                    None,
-                    c::EVENT_DAMAGE_STEP_END as u32,
-                    None,
-                    0,
-                    0,
-                    0,
-                    0,
-                );
-                if let Some(t) = target {
+                // Fork (md A96): a monster that an effect took off the field after damage calculation has no "end of the Damage
+                // Step" effect any more; one destroyed by the battle has (Konami Q&A 23430)
+                let took_part = |d: &Self, id: CardId| {
+                    let k = &d.cards[id.0 as usize];
+                    !d.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+                        || u64::from(k.location) & c::LOCATION_ONFIELD != 0
+                        || k.reason & c::REASON_BATTLE as u32 != 0
+                };
+                if took_part(self, attacker) {
+                    self.raise_single_event(
+                        attacker,
+                        None,
+                        c::EVENT_DAMAGE_STEP_END as u32,
+                        None,
+                        0,
+                        0,
+                        0,
+                        0,
+                    );
+                }
+                if let Some(t) = target.filter(|&t| took_part(self, t)) {
                     self.raise_single_event(
                         t,
                         None,
@@ -3377,6 +3390,25 @@ impl Duel {
             damchange =
                 self.card_is_affected_by_effect(rc, c::EFFECT_BATTLE_DAMAGE_TO_EFFECT as u32);
         }
+        // Fork (md A96): "the damage it inflicts to your opponent is effect damage" leaves "both players take the battle damage"
+        // as it is; the own one stays battle damage (Konami Q&A 23772)
+        if let (Some(rc), true, true) = (
+            reason_card,
+            damchange.is_some(),
+            self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT),
+        ) {
+            let other = if rc == attacker {
+                target
+            } else {
+                Some(attacker)
+            };
+            if [Some(rc), other].into_iter().flatten().any(|id| {
+                self.card_is_affected_by_effect(id, c::EFFECT_BOTH_BATTLE_DAMAGE as u32)
+                    .is_some()
+            }) {
+                dmg[1 - damp] = dmg[damp];
+            }
+        }
         if let (Some(rc), false, None) = (reason_card, pierce, damchange) {
             let dam_card = if rc == attacker {
                 target
@@ -3475,12 +3507,17 @@ impl Duel {
             if dam_card.is_some_and(|d| {
                 self.card_is_affected_by_effect(d, c::EFFECT_NO_BATTLE_DAMAGE as u32)
                     .is_some()
-            }) || dam_card.is_some_and(|d| {
-                self.card_is_affected_by_effect_for(rc, c::EFFECT_AVOID_BATTLE_DAMAGE as u32, d)
+            }) || match dam_card {
+                Some(d) => {
+                    self.card_is_affected_by_effect_for(rc, c::EFFECT_AVOID_BATTLE_DAMAGE as u32, d)
+                }
+                // a direct attack whose damage is turned to the attacker's side (Konami Q&A 17148)
+                None => self.card_is_affected_by_effect(rc, c::EFFECT_AVOID_BATTLE_DAMAGE as u32),
+            }
+            .is_some()
+                || self
+                    .player_affected((1 - damp) as u8, c::EFFECT_AVOID_BATTLE_DAMAGE)
                     .is_some()
-            }) || self
-                .player_affected((1 - damp) as u8, c::EFFECT_AVOID_BATTLE_DAMAGE)
-                .is_some()
             {
                 if !gain[1 - damp] {
                     dmg[1 - damp] = 0;
@@ -3636,12 +3673,14 @@ impl Duel {
                     break;
                 }
             }
+            let halved = half_dam;
             if double_dam && half_dam {
                 double_dam = false;
                 half_dam = false;
             }
             let i = usize::from(p);
             self.core.battle.md_fixed_damage[i] = None;
+            self.core.battle.md_halved_damage[i] = halved;
             if double_dam {
                 dmg[i] = dmg[i].wrapping_mul(2);
             }

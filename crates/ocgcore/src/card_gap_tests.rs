@@ -4125,8 +4125,8 @@ fn no_response_to_a_summon_by_an_effect_of_the_first_link() {
     }
 }
 
-/// More of Konami's rulings (md A93): a card banished because it leaves the field is not "banished by this
-/// effect" (23973), "cannot
+/// More of Konami's rulings (md A93): a card banished because it leaves the field is told apart from one "banished by this
+/// effect" (23973) by its reason, "cannot
 /// activate its effects" counts for an unaffected monster (22769), a bonus that did not apply yet comes on top of a halved
 /// ATK (19230), and control for a limited time ends with a temporary banishment (17476).
 #[test]
@@ -4146,7 +4146,7 @@ fn rulings_about_banishing_immunity_atk_and_control() {
          own(c3, {update}, 300, function(e) e:SetCondition(function() return bonus end) end)
          effect(c0, {ignition}, 0, {mz}, 9, function(e)
              e:SetOperation(function(e)
-                 if Duel.Remove(c1, {up}, {effect}) == 0 and c1:IsLocation({removed}) then ran = ran | 1 end
+                 if Duel.Remove(c1, {up}, {effect}) == 1 and c1:IsReason({redirect}) then ran = ran | 1 end
                  local function on(card, code, value)
                      local n = Effect.CreateEffect(c0); n:SetType({single}); n:SetCode(code); n:SetValue(value)
                      n:SetReset({reset}); card:RegisterEffect(n)
@@ -4177,6 +4177,7 @@ fn rulings_about_banishing_immunity_atk_and_control() {
         up = c::POS_FACEUP,
         effect = c::REASON_EFFECT,
         temporary = c::REASON_TEMPORARY,
+        redirect = c::REASON_REDIRECT,
         reset = c::RESET_EVENT | 0x1fe_0000,
         trigger = c::EFFECT_CANNOT_TRIGGER,
         set = c::EFFECT_SET_ATTACK_FINAL,
@@ -4633,5 +4634,101 @@ fn a_reflected_damage_heals_only_who_would_take_it() {
         );
         let (_, mut d) = original_run(&[(10, Location::MZONE, 0)], &script, "", &[5]);
         assert_eq!(ran(&mut d), want, "{healing}: {:?}", d.error());
+    }
+}
+
+/// A forced effect with `EFFECT_FLAG_DELAY` is activated once for two Summons of one chain, about both monsters; without the
+/// flag twice (Konami Q&A 18253, md A96).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_forced_trigger_joins_the_events_of_a_chain() {
+    for (delay, want) in [(0, 101 + 101), (0x1_0000, 102)] {
+        let script = format!(
+            "ran = 0
+             effect(c0, {trigger}, {code}, {mz}, 1, function(e)
+                 e:SetProperty({delay}); e:SetOperation(function(_, _, eg) ran = ran + 100 + #eg end)
+             end)
+             effect(c0, {ignition}, 0, {mz}, 1, function(e)
+                 e:SetCountLimit(1); e:SetOperation(function()
+                     Duel.SendtoGrave(c1, {reason}); Duel.BreakEffect(); Duel.SendtoGrave(c2, {reason})
+                 end)
+             end)",
+            trigger = c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_TRIGGER_F,
+            code = c::EVENT_TO_GRAVE,
+            ignition = c::EFFECT_TYPE_IGNITION,
+            mz = c::LOCATION_MZONE,
+            reason = c::REASON_EFFECT,
+        );
+        let cards = [
+            (10, Location::MZONE, 0),
+            (11, Location::MZONE, 1),
+            (12, Location::MZONE, 2),
+        ];
+        let (log, mut d) = original_run(&cards, &script, "", &[5, -1, -1, 0, 0, 0]);
+        assert_eq!(ran(&mut d), want, "{delay}: {:?} {log:?}", d.error());
+    }
+}
+
+/// Konami's rulings of md A96: a monster negated by an effect applied to it alone takes that along when it leaves the field as
+/// its own cost (23629), one under a continuous negation does not; damage is halved once (23511); a card that returns to the
+/// hand instead of going to the Graveyard is banished by what banishes the cards returned to the hand (14164).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn rulings_about_lasting_negation_halved_damage_and_redirection() {
+    for (kind, want) in [(c::EFFECT_TYPE_SINGLE, 6), (c::EFFECT_TYPE_FIELD, 7)] {
+        let script = format!(
+            "ran = 0
+             local function add(card, kind, code, value, more)
+                 local e = Effect.CreateEffect(card); e:SetType(kind); e:SetCode(code); e:SetValue(value)
+                 if more then more(e) end; card:RegisterEffect(e)
+             end
+             if {kind} == {single} then add(c1, {single}, {disable}, 0)
+             else add(c2, {field}, {disable}, 0, function(e)
+                 e:SetRange({mz}); e:SetTargetRange({mz}, 0); e:SetTarget(function(_, c) return c == c1 end) end) end
+             add(c3, {single}, {to_grave}, {hand})
+             add(c2, {field}, {to_hand}, {removed}, function(e)
+                 e:SetRange({mz}); e:SetTargetRange({mz}, 0) end)
+             for _ = 1, 2 do add(c0, {field}, {change}, function(e, re, val) return val // 2 end, function(e)
+                 e:SetProperty({player_target}); e:SetRange({mz}); e:SetTargetRange(0, 1) end) end
+             add(c4, {single}, {permit} + 1, {mz}); add(c4, {single}, {disable}, 0)
+             effect(c1, {ignition}, 0, {mz}, 1, function(e)
+                 e:SetCost(function(e, tp, eg, ep, ev, re, r, rp, chk)
+                     if chk == 0 then return true end
+                     Duel.SendtoGrave(c1, {cost}) end)
+                 e:SetOperation(function() ran = ran | 1 end)
+             end)
+             effect(c0, {ignition}, 0, {mz}, 1, function(e)
+                 e:SetOperation(function()
+                     if not c4:IsCanAddCounter(1, 1) and c4:IsCanAddCounter(1, 0) then ran = ran | 8 end
+                     if Duel.Damage(1, 1000, {effect}) == 500 then ran = ran | 2 end
+                     Duel.SendtoGrave(c3, {effect})
+                     if c3:IsLocation({removed}) then ran = ran | 4 end
+                 end)
+             end)",
+            single = c::EFFECT_TYPE_SINGLE,
+            field = c::EFFECT_TYPE_FIELD,
+            disable = c::EFFECT_DISABLE,
+            mz = c::LOCATION_MZONE,
+            to_grave = c::EFFECT_TO_GRAVE_REDIRECT,
+            to_hand = c::EFFECT_TO_HAND_REDIRECT,
+            hand = c::LOCATION_HAND,
+            removed = c::LOCATION_REMOVED,
+            change = c::EFFECT_CHANGE_DAMAGE,
+            permit = c::EFFECT_COUNTER_PERMIT,
+            player_target = crate::effect_logic::flag::PLAYER_TARGET,
+            ignition = c::EFFECT_TYPE_IGNITION,
+            cost = c::REASON_COST,
+            effect = c::REASON_EFFECT,
+        );
+        let cards: Vec<_> = (0..5).map(|i| (10 + i, Location::MZONE, i)).collect();
+        let (log, mut d) = original_run(&cards, &script, "", &[0x1_0005, 5]);
+        assert_eq!(of_kinds(&log, &[c::MSG_CHAINING]).len(), 2, "{kind}");
+        assert_eq!(ran(&mut d), want, "{kind}: {:?}", d.error());
     }
 }

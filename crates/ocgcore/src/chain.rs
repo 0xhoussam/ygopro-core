@@ -28,6 +28,8 @@ pub(crate) const CHAIN_HAND_EFFECT: u32 = 0x04;
 pub(crate) const CHAIN_CONTINUOUS_CARD: u32 = 0x08;
 pub(crate) const CHAIN_ACTIVATING: u32 = 0x10;
 pub(crate) const CHAIN_HAND_TRIGGER: u32 = 0x20;
+/// Fork (md A96): the monster that activated this link left the Monster Zone while its effects were negated.
+pub(crate) const CHAIN_LEFT_NEGATED: u32 = 0x40;
 /// Fork (md A68): a trigger of `Duel.MdWindowTriggers`, offered with the fast effects.
 pub(crate) const CHAIN_WINDOW_TRIGGER: u32 = 0x8000_0000;
 
@@ -537,6 +539,30 @@ impl Duel {
     }
 
     /// Upstream: `field::is_chain_disabled`.
+    /// Fork (md A96): a face-up monster that leaves the Monster Zone while an effect applied to it alone negates its effects takes
+    /// that along: what it activated there stays negated (Konami Q&A 23626, 23629). Under a continuous effect such as
+    /// "Skill Drain" it does not.
+    pub(crate) fn keep_negation(&mut self, card: CardId) {
+        let k = &self.cards[card.0 as usize];
+        if !self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+            || u64::from(k.location) != c::LOCATION_MZONE
+            || k.position & c::POS_FACEUP as u32 == 0
+            || u64::from(k.status) & c::STATUS_DISABLED == 0
+            || k.effects.single.range(c::EFFECT_DISABLE as u32).is_empty()
+        {
+            return;
+        }
+        let related = k.relate_effect.clone();
+        for link in &mut self.core.chains.current_chain {
+            if u64::from(link.triggering_location) & c::LOCATION_MZONE != 0
+                && related.contains(&(link.triggering_effect, link.chain_id))
+                && self.effects[link.triggering_effect.0 as usize].handler == Some(card)
+            {
+                link.flag |= CHAIN_LEFT_NEGATED;
+            }
+        }
+    }
+
     pub(crate) fn is_chain_disabled(&mut self, chaincount: u8) -> bool {
         if usize::from(chaincount) > self.core.chains.current_chain.len() {
             return false;
@@ -1451,9 +1477,13 @@ impl Duel {
         self.core.reason_effect = Some(e);
         self.core.reason_player = player;
         let mut result = true;
+        let (old_lp, old_reserving) = (self.core.md_lp_reserved, self.core.md_lp_reserving);
+        self.core.md_lp_reserved = [0; 2];
         if kind & c::EFFECT_TYPE_CONTINUOUS == 0 {
+            self.core.md_lp_reserving = self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT);
             result = self.effect_is_action_check(e, player);
         }
+        self.core.md_lp_reserving = false;
         if result {
             result = self.effect_is_activate_ready(
                 e,
@@ -1464,6 +1494,8 @@ impl Duel {
                 neglect_target,
             );
         }
+        self.core.md_lp_reserved = old_lp;
+        self.core.md_lp_reserving = old_reserving;
         self.core.reason_effect = old_effect;
         self.core.reason_player = old_player;
         result
@@ -2292,6 +2324,16 @@ impl Duel {
         if !forced && range & c::LOCATION_HAND == 0 && !act {
             return;
         }
+        // Fork (md A96): a forced effect with `EFFECT_FLAG_DELAY` is activated once after the chain, about the cards of all its
+        // events (Konami Q&A 18253); without the flag once for each event
+        if forced
+            && flags & eflag::DELAY != 0
+            && u64::from(ev.event_code) != c::EVENT_CHAINING
+            && self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+            && self.join_forced_trigger(e, ev)
+        {
+            return;
+        }
         self.effect_set_activate_location(e);
         let mut ch = Chain::new(e);
         ch.was_just_sent = was_just_sent;
@@ -2326,6 +2368,43 @@ impl Duel {
             (true, true) => t.new_fchain_b.push(ch),
             (false, true) => t.new_ochain_b.push(ch),
         }
+    }
+
+    /// Adds the cards of `ev` to the trigger `e` that an earlier event already put in the queue; false if there is none.
+    fn join_forced_trigger(&mut self, e: EffectId, ev: &TEvent) -> bool {
+        let t = &self.core.triggers;
+        let waiting = |q: &[Chain]| {
+            q.iter()
+                .position(|ch| ch.triggering_effect == e && ch.evt.event_code == ev.event_code)
+        };
+        let (late, at) = match (waiting(&t.new_fchain), waiting(&t.new_fchain_b)) {
+            (Some(at), _) => (false, at),
+            (None, Some(at)) => (true, at),
+            (None, None) => return false,
+        };
+        let first = if late {
+            t.new_fchain_b[at].evt.event_cards
+        } else {
+            t.new_fchain[at].evt.event_cards
+        };
+        let (Some(first), Some(more)) = (first, ev.event_cards) else {
+            return true;
+        };
+        let mut cards = self.groups[first.0 as usize].container.clone();
+        for card in self.groups[more.0 as usize].container.clone() {
+            if !cards.contains(&card) {
+                cards.push(card);
+            }
+        }
+        let joined = self.new_event_group(cards);
+        let t = &mut self.core.triggers;
+        let queue = if late {
+            &mut t.new_fchain_b
+        } else {
+            &mut t.new_fchain
+        };
+        queue[at].evt.event_cards = Some(joined);
+        true
     }
 
     // ---- units ----
@@ -3404,7 +3483,10 @@ impl Duel {
                         & (c::STATUS_DISABLED | c::STATUS_FORBIDDEN)
                         != 0
                         && related;
-                    if self.is_chain_disabled(cait.chain_count) || status_disabled {
+                    if self.is_chain_disabled(cait.chain_count)
+                        || status_disabled
+                        || cait.flag & CHAIN_LEFT_NEGATED != 0
+                    {
                         if cait.flag & CHAIN_DISABLE_EFFECT == 0 {
                             emit!(self, |w| {
                                 w.u8(c::MSG_CHAIN_DISABLED as u8).u8(cait.chain_count);

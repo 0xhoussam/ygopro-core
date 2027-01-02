@@ -767,7 +767,9 @@ impl Duel {
             return false;
         }
         if let Some(re) = self.core.reason_effect {
-            if self.effects[re.0 as usize].handler == Some(card) {
+            if self.effects[re.0 as usize].handler == Some(card)
+                && !self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+            {
                 self.effects[re.0 as usize].status |= c::EFFECT_STATUS_SUMMON_SELF as u16;
             }
         }
@@ -1116,11 +1118,15 @@ impl Duel {
                 }
                 self.card_enable_field_effect(target, false);
                 let seq = self.cards[target.0 as usize].sequence;
+                let md = self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT);
                 {
                     let k = &mut self.cards[target.0 as usize];
-                    k.summon_location = MZONE;
-                    k.summon_pzone = false;
-                    k.summon_sequence = u32::from(seq);
+                    // Fork (md A96): still "Special Summoned from the GY" (Konami Q&A 23456)
+                    if !md || k.summon_type & 0x4000_0000 == 0 {
+                        k.summon_location = MZONE;
+                        k.summon_pzone = false;
+                        k.summon_sequence = u32::from(seq);
+                    }
                     k.summon_type |= 0x1000_0000; // SUMMON_TYPE_NORMAL
                     k.reason_effect = None;
                     k.reason_player = player.id();

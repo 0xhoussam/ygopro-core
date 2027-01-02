@@ -778,7 +778,7 @@ impl Duel {
                 let attacker = self.core.battle.attacker;
                 let ok = ok
                     && attacker.is_some_and(|a| {
-                        self.card_is_capable_attack(a)
+                        self.card_can_go_on_attacking(a)
                             && self.card_is_affected_by(a, re)
                             && self
                                 .card_is_affected_by_effect(a, c::EFFECT_UNSTOPPABLE_ATTACK as u32)

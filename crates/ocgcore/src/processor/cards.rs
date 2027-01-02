@@ -921,11 +921,13 @@ impl Duel {
                     }
                     if redirect != 0 {
                         let (loc, seq) = (redirect & 0xffff, redirect >> 16);
-                        // Fork (md A93): a card that is "banished when it leaves the field" is not banished by the effect
-                        // that would banish it too (Konami Q&A 23973)
+                        // Fork (md A93, A96): a card that is "banished when it leaves the field" is not "banished by this
+                        // effect" (Konami Q&A 23973), so an effect that banishes until later does not return it. "Banish it,
+                        // and ..." goes on (18473); scripts tell the two apart by `REASON_REDIRECT`.
                         if loc == dest
                             && loc == c::LOCATION_REMOVED
                             && reason_now & c::REASON_EFFECT as u32 != 0
+                            && reason_now & c::REASON_TEMPORARY as u32 != 0
                             && self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
                         {
                             self.core.selection.md_self_banished.push(id);
@@ -956,6 +958,21 @@ impl Duel {
                         card.reason |= c::REASON_REDIRECT as u32;
                         card.sendto.location = (redirect & 0xffff) as u8;
                         card.sendto.sequence = (redirect >> 16) as u32;
+                        // Fork (md A96): a card returned to the hand instead of going to the Graveyard is a card that
+                        // returns to the hand, which another effect can replace (Konami Q&A 14164)
+                        if dest == c::LOCATION_GRAVE
+                            && redirect & 0xffff == c::LOCATION_HAND
+                            && self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+                        {
+                            let reason_now = self.cards[id.0 as usize].reason;
+                            let next =
+                                self.card_destination_redirect(id, c::LOCATION_HAND, reason_now);
+                            if next != 0 {
+                                let card = &mut self.cards[id.0 as usize];
+                                card.sendto.location = (next & 0xffff) as u8;
+                                card.sendto.sequence = (next >> 16) as u32;
+                            }
+                        }
                     }
                     if check_cb {
                         self.cards[id.0 as usize].sendto.check_cb = true;
@@ -974,6 +991,7 @@ impl Duel {
                         self.card_is_affected_by_effect(id, c::EFFECT_TO_GRAVE_REDIRECT_CB as u32);
                 }
                 self.note_left_stats(id);
+                self.keep_negation(id);
                 self.card_enable_field_effect(id, false);
                 let card = &self.cards[id.0 as usize];
                 if u64::from(card.data.card_type) & c::TYPE_TOKEN != 0 {

@@ -125,7 +125,7 @@ is created, via the `emit!` macro, and at the end of `process`; `Card::stat_repo
 | `Duel.MdSummonsItself(effect)`: one trigger per chain and player that Summons its own card from the hand (24006, md A93) | `one_effect_of_a_chain_summons_its_own_card_from_the_hand` |
 | A second attack stops when the effect that allows it is negated before the Damage Step (11046, md A93) | `a_second_attack_needs_the_effect_that_allows_it` |
 | `SetChainLimitTillChainEnd` by a "when Summoned" effect during Chain Link 1 counts after the chain, in a later link not at all (8159, md A93) | `no_response_to_a_summon_by_an_effect_of_the_first_link` |
-| Banished because it leaves the field is not banished by the effect (23973), "cannot activate" counts for unaffected monsters (22769), own bonuses that did not apply yet come on top of a fixed ATK or DEF (19230), control for a limited time ends with a temporary banishment (17476) (md A93) | `rulings_about_banishing_immunity_atk_and_control` |
+| Banished because it leaves the field is not banished by the effect (23973; since md A96 only an effect that banishes until later counts it out, 18473), "cannot activate" counts for unaffected monsters (22769), own bonuses that did not apply yet come on top of a fixed ATK or DEF (19230), control for a limited time ends with a temporary banishment (17476) (md A93) | `rulings_about_banishing_immunity_atk_and_control` |
 | `Duel.NegateEffect` succeeds on a negated effect (12361), a Trap Monster Set by `Duel.ChangePosition` is not counted (24145), a card saved by a once-only protection replaces no other destruction (24071), the original ATK and DEF of a Trap Monster that left the field (16916) (md A93) | none yet |
 | A monster Summoned again from the Extra Deck by an effect has no materials of its earlier Summon (8049, md A94) | `materials_of_an_earlier_summon_are_forgotten_in_the_extra_deck` |
 | "Cannot be targeted" counts for an unaffected monster (10683, 14906, 9321), a race or attribute given with the Summon gives way to continuous changes from before (23446), an own ATK or DEF gain that a negation ends is over at once on a negated monster (24053) (md A94) | `rulings_about_targeting_races_and_gains_of_negated_monsters` |
@@ -140,6 +140,17 @@ is created, via the `emit!` macro, and at the end of `process`; `Card::stat_repo
 | "Can attack all Defense Position monsters once each" ends when the attacked one is in Attack Position by the damage calculation (18264, md A95) | none yet |
 | Effect damage: who takes it is settled first, only that player can gain LP instead (14686, md A95) | `a_reflected_damage_heals_only_who_would_take_it` |
 | A monster whose Flip Summon was negated is destroyed on the field: its "destroyed on the field" effects are activated (md A95) | replay against the original |
+| A forced field trigger with `EFFECT_FLAG_DELAY` is activated once for all its events of a chain, with all their cards (18253, md A96) | `a_forced_trigger_joins_the_events_of_a_chain` |
+| A monster an effect took off the field after damage calculation has no "end of the Damage Step" effect (23430, md A96) | none yet |
+| `Duel.GetLocationCount` for the whole Monster Zone asks the "must use this zone" effects with `LOCATION_REASON_COUNT` added (24317, 24318, md A96) | none yet |
+| A monster stays the attacking one until the chain is resolved, also under a "cannot attack" effect applied in it (24306, md A96) | none yet |
+| "You take no battle damage" of the attacker itself also counts when a direct attack's damage is turned to its side (17148, md A96); as upstream | none yet |
+| "Its battle damage to your opponent is effect damage" together with "both players take the battle damage": the own half stays battle damage (23772, md A96) | none yet |
+| LP that other effects ask for an activation are added to the effect's own LP cost when it is checked (23295); a Gemini Summoned again is still Special Summoned from where it was (23456); an effect that could Normal Summon its own card among others does not count as one that Summons itself (23413) (md A96) | none yet |
+| A monster negated by an effect applied to it alone that leaves the Monster Zone face-up takes the negation along for what it activated (23626, 23629, md A96) | `rulings_about_lasting_negation_halved_damage_and_redirection` |
+| "The damage is halved" applies once, however many effects say so (23511, 23824, md A96) | `rulings_about_lasting_negation_halved_damage_and_redirection` |
+| A card that returns to the hand instead of going to the Graveyard can be banished by what banishes cards returned to the hand (14164, md A96) | `rulings_about_lasting_negation_halved_damage_and_redirection` |
+| No counter is placed on a card whose own effect lets it hold them while it is negated (22530, md A96); asked with 0 it still can hold them (22526) | `rulings_about_lasting_negation_halved_damage_and_redirection` |
 | "Macro Cosmos" or "Banisher of the Light" leaving together with other cards banishes none of them (14592, 22222, 6175): already so upstream | `a_banisher_that_leaves_together_banishes_nothing` |
 
 `EFFECT_UNSTOPPABLE_ATTACK` (code 404, a single effect) is now admitted by the effect-support gate (its consumers in battle were

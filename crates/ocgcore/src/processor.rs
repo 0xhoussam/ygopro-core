@@ -1307,6 +1307,8 @@ pub(crate) struct BattleState {
     pub(crate) md_past_monsters: bool,
     /// Fork (md A94): what "the battle damage becomes N" made of each player's damage.
     pub(crate) md_fixed_damage: [Option<u32>; 2],
+    /// Fork (md A96): the battle damage was halved already (Konami Q&A 23511).
+    pub(crate) md_halved_damage: [bool; 2],
     pub(crate) chain_attacker_id: u32,
     pub(crate) chain_attack_target: Option<CardId>,
     pub(crate) attack_player: bool,
@@ -1609,6 +1611,10 @@ pub(crate) struct Core {
     /// Fork extension (md): the attacker whose `MSG_ATTACK_DISABLED` was sent as a card
     /// negated it, so the battle step sends no second one.
     pub(crate) md_negate_sent: Option<crate::ids::CardId>,
+    /// Fork (md A96): the LP the "must pay to activate" effects ask of each player for the activation being checked, and
+    /// whether their costs are being asked right now (Konami Q&A 23295).
+    pub(crate) md_lp_reserved: [i32; 2],
+    pub(crate) md_lp_reserving: bool,
     /// Upstream: `core.reason_effect`, `core.reason_player` (`PLAYER_NONE` when none).
     pub(crate) reason_effect: Option<crate::ids::EffectId>,
     pub(crate) reason_player: u8,
@@ -3348,15 +3354,31 @@ impl Duel {
                         self.effects[e.0 as usize].flag[0] & crate::chain::eflag::DELAY != 0
                     });
                 }
+                let md = self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT);
+                let mut halved = md
+                    && reason & c::REASON_BATTLE as u32 != 0
+                    && self.core.battle.md_halved_damage[usize::from(target)];
                 for peff in changes {
-                    let args = [
-                        CArg::Effect(reason_effect),
-                        CArg::Int(i64::from(val)),
-                        CArg::Int(i64::from(reason)),
-                        CArg::Int(i64::from(reason_player)),
-                        CArg::OptCard(reason_card),
-                    ];
-                    val = self.effect_get_value_args(peff, &args) as u32;
+                    let args = |val: u32| {
+                        [
+                            CArg::Effect(reason_effect),
+                            CArg::Int(i64::from(val)),
+                            CArg::Int(i64::from(reason)),
+                            CArg::Int(i64::from(reason_player)),
+                            CArg::OptCard(reason_card),
+                        ]
+                    };
+                    let changed = self.effect_get_value_args(peff, &args(val)) as u32;
+                    // Fork (md A96): "the damage is halved" applies once, however many effects say so (Konami Q&A 23511,
+                    // 23824)
+                    let halves = md
+                        && val > 1
+                        && changed.abs_diff(val / 2) <= val % 2
+                        && self.effect_get_value_args(peff, &args(val * 2)) as u32 == val;
+                    if !(halves && halved) {
+                        val = changed;
+                    }
+                    halved |= halves;
                     self.set_returns_i32(val as i32);
                     if val == 0 {
                         return Flow::Done;
@@ -5966,7 +5988,11 @@ impl Duel {
             return false;
         }
         if let Some(re) = self.core.reason_effect {
-            if self.effects[re.0 as usize].handler == Some(id) {
+            // Fork (md A96): an effect that can Normal Summon its own card among others is none that Summons itself
+            // (Konami Q&A 23413)
+            if self.effects[re.0 as usize].handler == Some(id)
+                && !self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+            {
                 self.effects[re.0 as usize].status |= c::EFFECT_STATUS_SUMMON_SELF as u16;
             }
         }

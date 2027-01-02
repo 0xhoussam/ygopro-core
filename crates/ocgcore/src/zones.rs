@@ -19,6 +19,7 @@ const FLAG_REPEAT: u32 = 0x20_0000;
 /// Why a location is being counted. Upstream: `LOCATION_REASON`.
 pub(crate) const LOCATION_REASON_TOFIELD: u32 = 1;
 pub(crate) const LOCATION_REASON_CONTROL: u32 = 2;
+pub(crate) const LOCATION_REASON_COUNT: u32 = 4;
 pub(crate) const LOCATION_REASON_SUMMON: u32 = 0x10;
 pub(crate) const LOCATION_REASON_SPSUMMON: u32 = 0x11;
 pub(crate) const LOCATION_REASON_SET: u32 = 0x12;
@@ -560,6 +561,12 @@ impl Duel {
         zone: u32,
     ) -> (i32, u32) {
         let (count, list) = self.tofield_count(card, player, location, uplayer, reason, zone);
+        // (the mark of `script_useable_count` is for the forced zones only)
+        let reason = if reason == LOCATION_REASON_TOFIELD | LOCATION_REASON_COUNT {
+            LOCATION_REASON_TOFIELD
+        } else {
+            reason
+        };
         let limit = if u64::from(location) == c::LOCATION_MZONE {
             self.mzone_limit(player, uplayer, reason)
         } else {

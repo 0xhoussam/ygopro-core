@@ -584,6 +584,13 @@ impl Duel {
         self.process_instant_event();
     }
 
+    /// Fork (md A100): a toss by the effect that redoes another one: its results are those of the first toss, which is reported
+    /// once (Konami Q&A 11503).
+    fn toss_is_redone(&self, re: Option<crate::ids::EffectId>, window: u64) -> bool {
+        self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+            && re.is_some_and(|e| u64::from(self.effects[e.0 as usize].code) == window)
+    }
+
     /// Upstream: `field::process(Processors::TossCoin&)`.
     pub(super) fn toss_coin(
         &mut self,
@@ -622,6 +629,9 @@ impl Duel {
                 Flow::Next
             }
             TossStep::Settle => {
+                if self.toss_is_redone(re, c::EVENT_TOSS_COIN_NEGATE) {
+                    return Flow::Done;
+                }
                 let heads = self
                     .core
                     .selection
@@ -689,6 +699,9 @@ impl Duel {
                 Flow::Next
             }
             TossStep::Settle => {
+                if self.toss_is_redone(re, c::EVENT_TOSS_DICE_NEGATE) {
+                    return Flow::Done;
+                }
                 self.raise_event(None, c::EVENT_TOSS_DICE as u32, re, 0, rp, player, value);
                 self.process_instant_event();
                 Flow::Done

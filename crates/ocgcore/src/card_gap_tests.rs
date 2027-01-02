@@ -5199,3 +5199,45 @@ fn a_trigger_moves_to_the_new_controller() {
     let (log, mut d) = original_run(&cards, &script, "", &[5, 1]);
     assert_eq!(ran(&mut d), 2, "{:?} {log:?}", d.error());
 }
+
+/// A coin toss that is redone counts once, with the coins of the second toss (Konami Q&A 11503).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_redone_coin_toss_counts_once() {
+    for redo in [false, true] {
+        let script = format!(
+            "ran = 0
+             effect(c0, {continuous}, {tossed}, {mz}, 1, function(e)
+                 e:SetOperation(function(_, _, _, _, ev) ran = ran * 100 + (ev & 0xff) end)
+             end)
+             effect(c2, {continuous}, {window}, {mz}, 1, function(e)
+                 e:SetCountLimit(1); e:SetCondition(function() return {redo} end)
+                 e:SetOperation(function(_, tp, _, _, ev) Duel.TossCoin(tp, ev) end)
+             end)
+             effect(c1, {ignition}, 0, {mz}, 1, function(e)
+                 e:SetCountLimit(1); e:SetOperation(function(_, tp) Duel.TossCoin(tp, 3) end)
+             end)",
+            continuous = c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_CONTINUOUS,
+            tossed = c::EVENT_TOSS_COIN,
+            window = c::EVENT_TOSS_COIN_NEGATE,
+            ignition = c::EFFECT_TYPE_IGNITION,
+            mz = c::LOCATION_MZONE,
+        );
+        let cards = [
+            (10, Location::MZONE, 0),
+            (11, Location::MZONE, 1),
+            (12, Location::MZONE, 2),
+        ];
+        let (log, mut d) = original_run(&cards, &script, "", &[5]);
+        let tosses = of_kinds(&log, &[c::MSG_TOSS_COIN]).len();
+        assert_eq!(
+            (tosses, ran(&mut d)),
+            (1 + usize::from(redo), 3),
+            "{redo}: {:?}",
+            d.error()
+        );
+    }
+}

@@ -5244,3 +5244,86 @@ fn a_redone_coin_toss_counts_once() {
         );
     }
 }
+
+/// Once an effect ended the Battle Phase, the attacker is no attacking monster for the earlier links of the chain (Konami Q&A
+/// 9332).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn ending_the_battle_phase_ends_the_attack_within_the_chain() {
+    let card = |owner, code, location, sequence, position| NewCard {
+        team: owner,
+        duelist: 0,
+        controller: owner,
+        code,
+        location,
+        sequence,
+        position,
+    };
+    let (one, two) = (Player::One, Player::Two);
+    let mut b = Duel::builder(Data)
+        .seed([1, 2, 3, 4])
+        .flags(c::DUEL_MD_CHAIN_EFFECT | c::DUEL_ATTACK_FIRST_TURN)
+        .card(card(one, 1, Location::MZONE, 0, Position::FACEUP_ATTACK))
+        .card(card(two, 2, Location::MZONE, 0, Position::FACEUP_ATTACK))
+        .card(card(two, 5, Location::GRAVE, 0, Position::FACEUP_ATTACK));
+    for (player, s) in (0..8).flat_map(|s| [(one, s), (two, s)]) {
+        b = b.card(card(
+            player,
+            3,
+            Location::DECK,
+            s,
+            Position::FACEDOWN_DEFENSE,
+        ));
+    }
+    let mut d = b.build().unwrap();
+    let h = d.cards[2].lua.clone();
+    d.lua_mut().set_global_object("c2", &h);
+    let script = format!(
+        "ran = 0; seen = 0
+         for i = 1, 2 do
+             local e = Effect.CreateEffect(c2); e:SetType({trigger}); e:SetCode({attack}); e:SetRange({grave})
+             e:SetOperation(function()
+                 seen = seen + 1
+                 if seen == 1 then Duel.SkipPhase(0, {battle}, {reset}, 1)
+                 elseif Duel.GetAttacker():IsStatus({canceled}) then ran = 1 end
+             end)
+             c2:RegisterEffect(e)
+         end",
+        trigger = c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_TRIGGER_F,
+        attack = c::EVENT_ATTACK_ANNOUNCE,
+        grave = c::LOCATION_GRAVE,
+        battle = c::PHASE_BATTLE,
+        reset = c::RESET_PHASE | c::PHASE_BATTLE_STEP,
+        canceled = c::STATUS_ATTACK_CANCELED,
+    );
+    assert!(d.load_script("=t", script.as_bytes()), "{:?}", d.error());
+    d.start();
+    let mut log = Vec::new();
+    for _ in 0..200 {
+        let status = d.process();
+        let mut last = 0;
+        for f in crate::wire::frames(&d.take_messages()).unwrap() {
+            last = u64::from(f[0]);
+            log.push(last);
+        }
+        if status == crate::Status::Awaiting {
+            let answer: i32 = match last {
+                c::MSG_SELECT_BATTLECMD if log.contains(&c::MSG_ATTACK) => break,
+                c::MSG_SELECT_CARD => {
+                    d.respond(&[0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0]);
+                    continue;
+                }
+                c::MSG_SELECT_IDLECMD => 6,
+                c::MSG_SELECT_BATTLECMD => 1,
+                c::MSG_SELECT_CHAIN => 0,
+                _ => -1,
+            };
+            d.respond(&answer.to_le_bytes());
+        }
+    }
+    assert!(!log.contains(&c::MSG_BATTLE), "{log:?}");
+    assert_eq!(ran(&mut d), 1, "{:?}", d.error());
+}

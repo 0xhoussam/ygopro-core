@@ -3559,7 +3559,9 @@ impl Duel {
                 dmg[1 - pa] = 0;
             }
         } else if reflect[damp].is_some() {
-            if !also[1 - damp] {
+            // Fork (md A95): damage taken in place of the other player is not inflicted back by "your opponent also takes
+            // the battle damage" (Konami Q&A 12398)
+            if !also[1 - damp] || self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
                 dmg[1 - damp] += dmg[damp];
                 dmg[damp] = 0;
             } else {

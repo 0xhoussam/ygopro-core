@@ -5177,6 +5177,14 @@ impl Duel {
                 if !is_monster_for(self, SYNCHRO) {
                     return Some(false);
                 }
+                // Fork (md A95): a face-down monster is no Synchro Material, also where an effect names it (Konami Q&A 10960)
+                let k = &self.cards[card.0 as usize];
+                if self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+                    && u64::from(k.location) == c::LOCATION_MZONE
+                    && u64::from(k.position) & c::POS_FACEDOWN != 0
+                {
+                    return Some(false);
+                }
                 if let Some(s) = scard {
                     let (k, sk) = (&self.cards[card.0 as usize], &self.cards[s.0 as usize]);
                     if u64::from(k.location) == c::LOCATION_MZONE
@@ -6777,9 +6785,16 @@ impl Duel {
         card: CardId,
     ) -> (Option<CardId>, Option<CardId>, Vec<CardId>) {
         let k = &self.cards[card.0 as usize];
+        // Fork (md A95): while "when this card leaves the field" is looked at, the link to the monster is not cut yet;
+        // for a card that is gone it is already the previous one
+        let gone = self
+            .field
+            .is_flag(crate::types::constants::DUEL_MD_CHAIN_EFFECT)
+            && k.location & crate::field::ONFIELD == 0;
         (
             k.equiping_target,
-            k.pre_equip_target,
+            k.pre_equip_target
+                .or(if gone { k.equiping_target } else { None }),
             k.equiping_cards.clone(),
         )
     }

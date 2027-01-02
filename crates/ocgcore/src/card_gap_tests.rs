@@ -4399,3 +4399,48 @@ fn a_monster_being_flip_summoned_can_be_targeted() {
         assert_eq!(ran(&mut d), want, "{answers:?} {does}: {asked:?}");
     }
 }
+
+/// "If this card is sent to the GY while equipped" finds the monster it was equipped to, and "no damage of N or less"
+/// looks at the doubled damage (Konami Q&A 16346) (md A95).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn rulings_about_a_lost_equip_target_and_doubled_damage() {
+    let script = format!(
+        "ran = 0
+         local function change(value, delay)
+             local e = Effect.CreateEffect(c0); e:SetType({field}); e:SetCode({change}); e:SetTargetRange(1, 0)
+             e:SetProperty({player} | delay)
+             e:SetValue(value); Duel.RegisterEffect(e, 0)
+         end
+         effect(c1, {single}, {leave}, nil, 2, function(e)
+             e:SetProperty({delay}); e:SetCondition(function() return c1:GetPreviousEquipTarget() == c0 end)
+             e:SetOperation(function() ran = ran | 1 end)
+         end)
+         effect(c0, {ignition}, 0, {mz}, 1, function(e)
+             e:SetCountLimit(1); e:SetOperation(function(e, tp)
+                 change(function(e, re, val) return val <= 2000 and 0 or val end, {delay})
+                 change(function(e, re, val) return val * 2 end, 0)
+                 Duel.Damage(tp, 500, 0x40)
+                 if Duel.GetLP(tp) == 8000 then ran = ran | 2 end
+                 Duel.Damage(tp, 1500, 0x40)
+                 if Duel.GetLP(tp) == 5000 then ran = ran | 4 end
+                 Duel.Equip(tp, c1, c0)
+                 Duel.Destroy(c1, 0x40)
+             end)
+         end)",
+        field = c::EFFECT_TYPE_FIELD,
+        single = c::EFFECT_TYPE_TRIGGER_F | c::EFFECT_TYPE_SINGLE,
+        ignition = c::EFFECT_TYPE_IGNITION,
+        change = c::EFFECT_CHANGE_DAMAGE,
+        leave = c::EVENT_LEAVE_FIELD,
+        player = 0x800,
+        delay = crate::chain::eflag::DELAY,
+        mz = c::LOCATION_MZONE,
+    );
+    let cards = [(10, Location::MZONE, 0), (11, Location::GRAVE, 0)];
+    let (_, mut d) = original_run(&cards, &script, "", &[5]);
+    assert_eq!(ran(&mut d), 7, "{:?}", d.error());
+}

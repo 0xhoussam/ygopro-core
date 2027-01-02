@@ -3323,7 +3323,15 @@ impl Duel {
                     }
                 }
                 let mut val = *amount;
-                for peff in self.filter_player_effect(target, c::EFFECT_CHANGE_DAMAGE) {
+                let mut changes = self.filter_player_effect(target, c::EFFECT_CHANGE_DAMAGE);
+                if self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
+                    // Fork (md A95): "you take no damage of N or less" looks at the damage as the other effects leave it, a
+                    // doubled one for example (Konami Q&A 16346); such an effect carries `EFFECT_FLAG_DELAY`
+                    changes.sort_by_key(|e| {
+                        self.effects[e.0 as usize].flag[0] & crate::chain::eflag::DELAY != 0
+                    });
+                }
+                for peff in changes {
                     let args = [
                         CArg::Effect(reason_effect),
                         CArg::Int(i64::from(val)),

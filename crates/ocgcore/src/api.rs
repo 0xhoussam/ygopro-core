@@ -5937,15 +5937,18 @@ impl Duel {
 
     pub(crate) fn negate_summon(&mut self, mut cards: Vec<CardId>) -> Result<usize, String> {
         use crate::types::constants as c;
-        // Fork (md A94): a Flip Summon is negated only while the monster is there face-up (Konami Q&A 24013)
+        // Fork (md A94): the Summon of a monster that is on the field already is negated only while it is there face-up
+        // (Konami Q&A 24013)
         if self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
-            && self.check_event(c::EVENT_FLIP_SUMMON as u32).is_some()
+            && (self.check_event(c::EVENT_FLIP_SUMMON as u32).is_some()
+                || self.check_event(c::EVENT_SUMMON as u32).is_some())
         {
             cards.retain(|id| {
                 let k = &self.cards[id.0 as usize];
-                k.md_flip_summoning
-                    && u64::from(k.location) == c::LOCATION_MZONE
-                    && k.position & c::POS_FACEUP as u32 != 0
+                k.status & c::STATUS_SUMMONING as u32 != 0
+                    || (k.md_field_summoning
+                        && u64::from(k.location) == c::LOCATION_MZONE
+                        && k.position & c::POS_FACEUP as u32 != 0)
             });
             if cards.is_empty() {
                 return Ok(0);
@@ -5959,8 +5962,9 @@ impl Duel {
                 .summon_player
                 .map_or(crate::chain::PLAYER_NONE, |p| p.id());
             k.status &= !(c::STATUS_SUMMONING as u32);
-            // Fork (md A95): a monster being Flip Summoned was on the field all the time, and is destroyed there
-            if !std::mem::take(&mut k.md_flip_summoning) {
+            // Fork (md A95): a monster being Flip Summoned (or a Gemini monster Summoned again, Konami Q&A 281) was on the field
+            // all the time, and is destroyed there
+            if !std::mem::take(&mut k.md_field_summoning) {
                 k.status |= c::STATUS_SUMMON_DISABLED as u32;
             }
             const SUMMON_TYPE_PENDULUM: u32 = 0x4a00_0000;

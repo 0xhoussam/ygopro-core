@@ -1131,6 +1131,7 @@ impl Duel {
                     k.summon_type |= 0x1000_0000; // SUMMON_TYPE_NORMAL
                     k.reason_effect = None;
                     k.reason_player = player.id();
+                    k.md_field_summoning = md;
                 }
                 self.card_enable_gemini_state(target);
                 Flow::Next
@@ -1357,7 +1358,9 @@ impl Duel {
             }
             SummonRuleStep::Summoning => {
                 let card = &mut self.cards[target.0 as usize];
-                card.status |= c::STATUS_SUMMONING as u32;
+                if !card.md_field_summoning {
+                    card.status |= c::STATUS_SUMMONING as u32;
+                }
                 card.status &= !(c::STATUS_SUMMON_DISABLED as u32);
                 self.raise_event(
                     Some(target),
@@ -1377,10 +1380,15 @@ impl Duel {
                 Flow::Next
             }
             SummonRuleStep::Negated => {
-                if self.cards[target.0 as usize].status & c::STATUS_SUMMONING as u32 != 0 {
+                let card = &mut self.cards[target.0 as usize];
+                let again = std::mem::take(&mut card.md_field_summoning);
+                let gone = again
+                    && (card.location != MZONE || card.position & c::POS_FACEUP as u32 == 0);
+                if (again && !gone) || card.status & c::STATUS_SUMMONING as u32 != 0 {
                     return Flow::goto(SummonRuleStep::Oath); // still summoning: nothing negated it
                 }
-                // negated (`Duel.NegateSummon`): the monster goes to the Graveyard
+                // negated (`Duel.NegateSummon`): the monster goes to the Graveyard. Or a Gemini monster was moved or turned
+                // face-down by an effect of the chain: no Summon, and nothing was negated either
                 if let Some(pe) = *proc_effect {
                     if !self.field.is_flag(c::DUEL_CANNOT_SUMMON_OATH_OLD) {
                         self.remove_oath_effect(pe);
@@ -1390,7 +1398,7 @@ impl Duel {
                 for e in self.core.summoning.summon_cost_effects.clone() {
                     self.remove_oath_effect(e);
                 }
-                if self.cards[target.0 as usize].location == MZONE {
+                if !gone && self.cards[target.0 as usize].location == MZONE {
                     self.send_to_grave(
                         vec![target],
                         c::REASON_RULE as u32,
@@ -1414,6 +1422,7 @@ impl Duel {
                     self.release_oath_relation(e);
                 }
                 let card = &mut self.cards[target.0 as usize];
+                card.md_field_summoning = false;
                 card.status &= !(c::STATUS_SUMMONING as u32);
                 card.status |= c::STATUS_SUMMON_TURN as u32;
                 self.card_enable_field_effect(target, true);
@@ -1912,7 +1921,7 @@ impl Duel {
                 let on_field = self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT);
                 let card = &mut self.cards[target.0 as usize];
                 if on_field {
-                    card.md_flip_summoning = true;
+                    card.md_field_summoning = true;
                 } else {
                     card.status |= c::STATUS_SUMMONING as u32;
                 }
@@ -1937,7 +1946,7 @@ impl Duel {
             FlipSummonStep::Negated => {
                 // negated (`Duel.NegateSummon`)
                 let card = &mut self.cards[target.0 as usize];
-                let summoning = std::mem::take(&mut card.md_flip_summoning);
+                let summoning = std::mem::take(&mut card.md_field_summoning);
                 let gone = summoning
                     && (card.location != MZONE || card.position & c::POS_FACEUP as u32 == 0);
                 if (summoning && !gone) || card.status & c::STATUS_SUMMONING as u32 != 0 {

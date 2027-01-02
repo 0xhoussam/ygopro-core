@@ -4629,6 +4629,69 @@ fn a_monster_being_flip_summoned_can_be_targeted() {
     }
 }
 
+/// A Gemini monster that is Summoned again is on the field while that Summon can be negated: "destroy" destroys a monster on
+/// the field (Konami Q&A 281, md A98).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_gemini_monster_summoned_again_is_on_the_field() {
+    // the answers: the Summon, the negation, then the chained effect or none; what the chained effect does; and the result
+    const AGAIN: i32 = 0x5_0000; // the sixth monster that can be Summoned, after the five in the hand
+    let set = "Duel.ChangePosition(c1, 8)";
+    let hand = "Duel.SendtoHand(c1, nil, 0x40)";
+    for (answers, does, want) in [
+        (&[AGAIN, 0, 0][..], set, 1 | 2 | 16),
+        (&[AGAIN, 0, 0][..], hand, 1 | 2 | 32),
+        (&[AGAIN, 0, -1][..], set, 4 | 64),
+        (&[AGAIN, -1][..], set, 8),
+    ] {
+        let script = format!(
+            "ran = 0
+             local g = Effect.CreateEffect(c1); g:SetType({single}); g:SetCode({gemini}); c1:RegisterEffect(g)
+             effect(c0, {quick}, {flip}, {mz}, 1, function(e)
+                 e:SetCountLimit(1); e:SetOperation(function()
+                     if Duel.NegateSummon(c1) > 0 then ran = ran | 4; Duel.Destroy(c1, 0x40) else ran = ran | 2 end
+                     if c1:IsLocation({mz}) and c1:IsFacedown() then ran = ran | 16 end
+                     if c1:IsLocation({hand}) then ran = ran | 32 end
+                     if c1:IsLocation({grave}) then ran = ran | 64 end
+                 end)
+             end)
+             effect(c2, {quick}, {chaining}, {mz}, 2, function(e)
+                 e:SetCountLimit(1); e:SetProperty({target})
+                 e:SetTarget(function(e, tp, eg, ep, ev, re, r, rp, chk)
+                     if chk == 0 then return c1:IsCanBeEffectTarget(e) and c1:IsFaceup() and c1:IsLocation({mz}) end
+                     Duel.SetTargetCard(c1)
+                 end)
+                 e:SetOperation(function(e) if c1:IsRelateToEffect(e) then ran = ran | 1; {does} end end)
+             end)
+             effect(c2, {follow}, {flipped}, {mz}, 3, function(e)
+                 e:SetOperation(function() if c1:IsGeminiState() then ran = ran | 8 end end)
+             end)",
+            single = c::EFFECT_TYPE_SINGLE,
+            gemini = c::EFFECT_GEMINI_SUMMONABLE,
+            quick = c::EFFECT_TYPE_QUICK_O | c::EFFECT_TYPE_FIELD,
+            follow = c::EFFECT_TYPE_CONTINUOUS | c::EFFECT_TYPE_FIELD,
+            flip = c::EVENT_SUMMON,
+            flipped = c::EVENT_SUMMON_SUCCESS,
+            chaining = c::EVENT_CHAINING,
+            target = 0x10,
+            mz = c::LOCATION_MZONE,
+            hand = c::LOCATION_HAND,
+            grave = c::LOCATION_GRAVE,
+        );
+        let cards = [
+            (10, Location::MZONE, 0),
+            (12, Location::MZONE, 1),
+            (11, Location::MZONE, 2),
+        ];
+        let (log, mut d) = original_run(&cards, &script, "", answers);
+        let asked: Vec<_> = log.iter().map(|f| f[0]).collect();
+        assert_eq!(ran(&mut d), want, "{answers:?} {does}: {asked:?}");
+    }
+}
+
 /// "If this card is sent to the GY while equipped" finds the monster it was equipped to, and "no damage of N or less"
 /// looks at the doubled damage (Konami Q&A 16346) (md A95).
 #[test]

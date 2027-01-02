@@ -5052,3 +5052,43 @@ fn a_set_continuous_trap_answers_what_happened_in_the_chain() {
         assert_eq!(ran(&mut d), want, "{delay}: {:?} {log:?}", d.error());
     }
 }
+
+/// "If you Special Summon ..., you can ... this card from your hand" is also used by a card that came to the hand later in the
+/// same chain (Konami Q&A 13280).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_card_added_to_the_hand_later_in_the_chain_answers_the_summon() {
+    for (added, want) in [(true, 1), (false, 0)] {
+        let script = format!(
+            "ran = 0
+             effect(c0, {trigger}, {code}, {hand}, 1, function(e)
+                 e:SetProperty({delay}); e:SetOperation(function() ran = ran + 1 end)
+             end)
+             effect(c1, {ignition}, 0, {mz}, 1, function(e)
+                 e:SetCountLimit(1); e:SetOperation(function()
+                     Duel.SpecialSummon(c2, 0, 0, 0, true, true, {attack})
+                     Duel.BreakEffect()
+                     if {added} then Duel.SendtoHand(c0, nil, {reason}) end
+                 end)
+             end)",
+            trigger = c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_TRIGGER_O,
+            code = c::EVENT_SPSUMMON_SUCCESS,
+            hand = c::LOCATION_HAND,
+            delay = 0x1_0000,
+            ignition = c::EFFECT_TYPE_IGNITION,
+            mz = c::LOCATION_MZONE,
+            attack = c::POS_FACEUP_ATTACK,
+            reason = c::REASON_EFFECT,
+        );
+        let cards = [
+            (10, Location::DECK, 0),
+            (11, Location::MZONE, 0),
+            (12, Location::GRAVE, 0),
+        ];
+        let (log, mut d) = original_run(&cards, &script, "", &[5, if added { 0 } else { 7 }]);
+        assert_eq!(ran(&mut d), want, "{added}: {:?} {log:?}", d.error());
+    }
+}

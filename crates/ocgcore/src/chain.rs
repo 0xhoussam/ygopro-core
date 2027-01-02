@@ -551,14 +551,22 @@ impl Duel {
     /// Upstream: `field::is_chain_disabled`.
     /// Fork (md A96): a face-up monster that leaves the Monster Zone while an effect applied to it alone negates its effects takes
     /// that along: what it activated there stays negated (Konami Q&A 23626, 23629). Under a continuous effect such as
-    /// "Skill Drain" it does not.
+    /// "Skill Drain" it does not, nor under a card that only negates it while it targets it, such as "Wicked Rebirth" (8448).
     pub(crate) fn keep_negation(&mut self, card: CardId) {
         let k = &self.cards[card.0 as usize];
         if !self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
             || u64::from(k.location) != c::LOCATION_MZONE
             || k.position & c::POS_FACEUP as u32 == 0
             || u64::from(k.status) & c::STATUS_DISABLED == 0
-            || k.effects.single.range(c::EFFECT_DISABLE as u32).is_empty()
+            || !k
+                .effects
+                .single
+                .range(c::EFFECT_DISABLE as u32)
+                .iter()
+                .any(|e| {
+                    let d = &self.effects[e.0 as usize];
+                    d.condition == 0 && d.flag[0] & 0x0100_0000 /* EFFECT_FLAG_OWNER_RELATE */ == 0
+                })
         {
             return;
         }

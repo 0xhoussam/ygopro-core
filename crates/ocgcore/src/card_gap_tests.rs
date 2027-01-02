@@ -3955,6 +3955,48 @@ fn rulings_about_attribute_origin_and_copied_effects() {
     assert_eq!(ran(&mut d), 31, "{:?}", d.error());
 }
 
+/// A monster that would destroy itself fights the battle of the effect that Summoned it first (Konami Q&A 9227).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_battle_within_an_effect_comes_before_a_self_destruction() {
+    let script = format!(
+        "ran = 0
+         doomed = false
+         for i, card in ipairs({{c0, c1}}) do
+             local e = Effect.CreateEffect(card); e:SetType({single}); e:SetCode({base})
+             e:SetValue(1000 * i); card:RegisterEffect(e)
+         end
+         local own = Effect.CreateEffect(c1); own:SetType({single}); own:SetCode({destroy})
+         own:SetProperty({single_range}); own:SetRange({mz}); own:SetCondition(function() return doomed end)
+         c1:RegisterEffect(own)
+         effect(c0, {ignition}, 0, {mz}, 9, function(e) e:SetOperation(function()
+             doomed = true
+             Duel.CalculateDamage(c0, c1)
+             if c0:IsReason({battle}) or c0:IsStatus({by_battle}) then ran = ran | 1 end
+             if not c1:IsReason({battle}) then ran = ran | 2 end
+         end) end)",
+        single = c::EFFECT_TYPE_SINGLE,
+        ignition = c::EFFECT_TYPE_IGNITION,
+        base = c::EFFECT_SET_BASE_ATTACK,
+        destroy = c::EFFECT_SELF_DESTROY,
+        single_range = crate::chain::eflag::SINGLE_RANGE,
+        mz = c::LOCATION_MZONE,
+        battle = c::REASON_BATTLE,
+        by_battle = c::STATUS_BATTLE_DESTROYED,
+    );
+    let cards = [(10, Location::MZONE, 0), (11, Location::MZONE, 1)];
+    let (_, mut d) = original_run(&cards, &script, "", &[5]);
+    assert_eq!(
+        (ran(&mut d), d.cards[0].location, d.cards[1].location),
+        (3, c::LOCATION_GRAVE as u8, c::LOCATION_GRAVE as u8),
+        "{:?}",
+        d.error()
+    );
+}
+
 /// A new Level ends the changes before it for good (Konami Q&A 8984), and a top card shown by "Convulsion of Nature"
 /// tells whether it can be sent to the GY as a cost (Q&A 8798; md A100).
 #[test]
@@ -4785,7 +4827,7 @@ fn a_trigger_joins_the_events_of_a_chain() {
 }
 
 /// Konami's rulings of md A96: a monster negated by an effect applied to it alone takes that along when it leaves the field as
-/// its own cost (23629), one under a continuous negation does not; damage is halved once (23511); a card that returns to the
+/// its own cost (23629), one under a continuous negation or one tied to a card (8448) does not; damage is halved once (23511); a card that returns to the
 /// hand instead of going to the Graveyard is banished by what banishes the cards returned to the hand (14164).
 #[test]
 #[cfg_attr(
@@ -4793,14 +4835,18 @@ fn a_trigger_joins_the_events_of_a_chain() {
     ignore = "creates a Lua state: Miri cannot execute the C Lua library"
 )]
 fn rulings_about_lasting_negation_halved_damage_and_redirection() {
-    for (kind, want) in [(c::EFFECT_TYPE_SINGLE, 6), (c::EFFECT_TYPE_FIELD, 7)] {
+    for (kind, tied, want) in [
+        (c::EFFECT_TYPE_SINGLE, 0, 6),
+        (c::EFFECT_TYPE_SINGLE, 0x0100_0000, 7),
+        (c::EFFECT_TYPE_FIELD, 0, 7),
+    ] {
         let script = format!(
             "ran = 0
              local function add(card, kind, code, value, more)
                  local e = Effect.CreateEffect(card); e:SetType(kind); e:SetCode(code); e:SetValue(value)
                  if more then more(e) end; card:RegisterEffect(e)
              end
-             if {kind} == {single} then add(c1, {single}, {disable}, 0)
+             if {kind} == {single} then add(c1, {single}, {disable}, 0, function(e) e:SetProperty({tied}) end)
              else add(c2, {field}, {disable}, 0, function(e)
                  e:SetRange({mz}); e:SetTargetRange({mz}, 0); e:SetTarget(function(_, c) return c == c1 end) end) end
              add(c3, {single}, {to_grave}, {hand})

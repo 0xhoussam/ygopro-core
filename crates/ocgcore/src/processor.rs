@@ -1443,6 +1443,9 @@ pub(crate) struct ChainState {
     pub(crate) chain_limit_held: Vec<ChainLimit>,
     /// Upstream: `core.chains.just_sent_cards`, `core.chains.leave_confirmed`.
     pub(crate) just_sent_cards: Vec<CardId>,
+    /// Fork (md A97): the monsters Special Summoned since the last `BreakEffect` of the chain link being resolved. What the
+    /// link applies to them is part of the Summon (Konami Q&A 24308).
+    pub(crate) just_summoned_cards: Vec<CardId>,
     pub(crate) leave_confirmed: Vec<CardId>,
     /// Upstream: `Processors::AddChain::is_activated_effect`, kept here because the unit has no fields.
     pub(crate) is_activated_effect: bool,

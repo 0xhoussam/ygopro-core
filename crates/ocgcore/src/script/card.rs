@@ -1315,7 +1315,13 @@ fn register_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
             }) && duel
                 .field
                 .is_flag(crate::types::constants::DUEL_MD_CHAIN_EFFECT);
-        if !forced && !on_player {
+        // Fork (md A97): what the effect that Special Summons a monster applies to it is there from the Summon on, also when
+        // the monster is unaffected by effects (Konami Q&A 24308)
+        let with_summon = duel
+            .field
+            .is_flag(crate::types::constants::DUEL_MD_CHAIN_EFFECT)
+            && duel.core.chains.just_summoned_cards.contains(&card);
+        if !forced && !on_player && !with_summon {
             if let Some(re) = duel.reason_effect_value() {
                 if duel.card_immune_to_effect(card, re) == Some(true) {
                     duel.push_reseted_effect(effect);

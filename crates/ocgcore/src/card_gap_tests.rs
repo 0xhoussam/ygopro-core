@@ -4732,3 +4732,44 @@ fn rulings_about_lasting_negation_halved_damage_and_redirection() {
         assert_eq!(ran(&mut d), want, "{kind}: {:?}", d.error());
     }
 }
+
+/// What an effect applies to the monster it Special Summons is part of the Summon: a monster unaffected by effects has it too, until
+/// "then" (Konami Q&A 24308, md A97).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_monster_is_summoned_with_the_restrictions_of_the_effect() {
+    let script = format!(
+        "ran = 0
+         local i = Effect.CreateEffect(c1); i:SetType({single}); i:SetCode({immune}); i:SetProperty({range}); i:SetRange({mz})
+         i:SetValue(function(e, te) return te:GetOwner() ~= c1 end); c1:RegisterEffect(i)
+         effect(c0, {ignition}, 0, {mz}, 1, function(e)
+             e:SetOperation(function()
+                 local function on(code)
+                     local n = Effect.CreateEffect(c0); n:SetType({single}); n:SetCode(code); n:SetValue(1)
+                     n:SetReset({reset}); c1:RegisterEffect(n)
+                 end
+                 Duel.SpecialSummon(c1, 0, 0, 0, true, true, {attack})
+                 on({direct})
+                 if c1:IsHasEffect({direct}) then ran = ran | 1 end
+                 Duel.BreakEffect()
+                 on({indestructible})
+                 if not c1:IsHasEffect({indestructible}) then ran = ran | 2 end
+             end)
+         end)",
+        single = c::EFFECT_TYPE_SINGLE,
+        immune = c::EFFECT_IMMUNE_EFFECT,
+        range = crate::chain::eflag::SINGLE_RANGE,
+        mz = c::LOCATION_MZONE,
+        ignition = c::EFFECT_TYPE_IGNITION,
+        reset = c::RESET_EVENT | 0x1fe_0000,
+        attack = c::POS_FACEUP_ATTACK,
+        direct = c::EFFECT_CANNOT_DIRECT_ATTACK,
+        indestructible = c::EFFECT_INDESTRUCTABLE_EFFECT,
+    );
+    let cards = [(10, Location::MZONE, 0), (11, Location::GRAVE, 0)];
+    let (log, mut d) = original_run(&cards, &script, "", &[5, 0]);
+    assert_eq!(ran(&mut d), 3, "{:?} {log:?}", d.error());
+}

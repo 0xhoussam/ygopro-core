@@ -23,6 +23,7 @@ impl Duel {
     pub(crate) fn break_effect(&mut self, clear_sent: bool) {
         if clear_sent {
             self.core.chains.just_sent_cards.clear();
+            self.core.chains.just_summoned_cards.clear();
         }
         self.core.hint_timing[0] &= timing::DAMAGE_STEP | timing::DAMAGE_CAL;
         self.core.hint_timing[1] &= timing::DAMAGE_STEP | timing::DAMAGE_CAL;

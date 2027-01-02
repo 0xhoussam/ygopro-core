@@ -711,6 +711,9 @@ impl Duel {
                     self.set_control(target, controller.id(), 0, 0);
                 }
                 self.cards[target.0 as usize].status |= c::STATUS_SPSUMMON_STEP as u32;
+                if !self.core.chains.current_chain.is_empty() {
+                    self.core.chains.just_summoned_cards.push(target);
+                }
                 Flow::Done
             }
             SpSummonSingleStep::Fail => {

@@ -3205,6 +3205,7 @@ impl Duel {
                 );
                 self.process_instant_event();
                 self.core.chains.just_sent_cards.clear();
+                self.core.chains.just_summoned_cards.clear();
                 self.core.chains.real_chain_count += 1;
                 if !self.core.chains.new_chains.is_empty() {
                     self.proc.emplace(Unit::AddChain);
@@ -3744,6 +3745,7 @@ impl Duel {
             }
             SolveChainStep::ChainEnd => {
                 self.core.chains.just_sent_cards.clear();
+                self.core.chains.just_summoned_cards.clear();
                 self.raise_event(None, c::EVENT_CHAIN_END as u32, None, 0, 0, 0, 0);
                 self.process_instant_event();
                 self.adjust_all();

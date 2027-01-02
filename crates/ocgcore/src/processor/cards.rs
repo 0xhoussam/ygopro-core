@@ -1724,7 +1724,12 @@ impl Duel {
     /// The card-state checks shared by `is_releasable_by_summon` and `is_releasable_by_nonsummon`.
     fn card_release_state_ok(&self, id: CardId) -> bool {
         let card = &self.cards[id.0 as usize];
-        card.status & c::STATUS_SUMMONING as u32 == 0
+        // Fork (md A97): a monster whose destruction by battle is certain cannot be Tributed any more (Konami Q&A 22233)
+        let destroyed = self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+            && u64::from(card.location) == c::LOCATION_MZONE
+            && card.status & c::STATUS_BATTLE_DESTROYED as u32 != 0;
+        !destroyed
+            && card.status & c::STATUS_SUMMONING as u32 == 0
             && card.overlay_target.is_none()
             && card.location & (GRAVE | crate::field::REMOVED) == 0
     }

@@ -2789,7 +2789,9 @@ impl Duel {
         self.card_reset(card, id, reset_type);
     }
 
-    pub(crate) fn single_effects_with_code(
+    /// The flag effects of `card` with that code. Fork (md A88): `EVENT_CUSTOM + id` is the same number as the flag
+    /// code of `id`, so a trigger of the card that waits for its own event is not taken for a flag.
+    pub(crate) fn flag_effects_with_code(
         &self,
         card: CardId,
         code: u32,
@@ -2801,6 +2803,10 @@ impl Duel {
             .iter()
             .filter(|&&(k, _)| k == code)
             .map(|&(_, e)| e)
+            .filter(|e| {
+                let kind = u64::from(self.effects[e.0 as usize].kind);
+                kind & crate::types::constants::EFFECT_TYPE_ACTIONS == 0
+            })
             .collect()
     }
 

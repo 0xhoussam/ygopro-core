@@ -635,6 +635,14 @@ impl Duel {
             }
             return Flow::Next;
         }
+        if state == AdjustStep::Again {
+            // after the effects that answer `EVENT_ADJUST`, which may call `Duel.Readjust`
+            return if self.core.adjust.re_adjust {
+                Flow::Restart
+            } else {
+                Flow::Done
+            };
+        }
         // step 12: hand cards are face-down unless public; a face-up card that is not public
         // asks for a shuffle of that hand
         for p in 0..2usize {
@@ -689,10 +697,7 @@ impl Duel {
             0,
         );
         self.process_instant_event();
-        if self.core.adjust.re_adjust {
-            return Flow::Restart;
-        }
-        Flow::Done
+        Flow::Next
     }
 
     /// Upstream: `field::reverse_deck`: turns the order of a player's Deck around.

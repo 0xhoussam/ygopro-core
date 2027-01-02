@@ -640,7 +640,7 @@ fn reads_only(table: &str, name: &str) -> bool {
                 "RegisterFlagEffect",
             ]
             .contains(&name),
-            "Card" => name == "RegisterFlagEffect",
+            "Card" => ["RegisterFlagEffect", "ResetFlagEffect"].contains(&name),
             "Effect" => ["SetLabel", "SetCategory", "SetProperty"].contains(&name),
             "Group" => [
                 "AddCard",

@@ -264,9 +264,14 @@ impl Duel {
             return false;
         }
         let handler = self.handler_of(e);
-        let (kind, flags, range) = {
+        let (kind, flags, range, code) = {
             let d = &self.effects[e.0 as usize];
-            (u64::from(d.kind), d.flag[0], u64::from(d.range))
+            (
+                u64::from(d.kind),
+                d.flag[0],
+                u64::from(d.range),
+                u64::from(d.code),
+            )
         };
         if flags & eflag::FIELD_ONLY == 0
             && ((kind & c::EFFECT_TYPE_SINGLE != 0
@@ -279,7 +284,10 @@ impl Duel {
             self.core.triggers.new_ochain_h.push(ch.clone());
             if !self.field.is_flag(c::DUEL_TCG_SEGOC_NONPUBLIC) {
                 let k = &self.cards[handler.0 as usize];
+                // Fork (md A88): "if this card leaves the field" tells of a card both players saw go to the hand
+                let left = kind & c::EFFECT_TYPE_SINGLE != 0 && code == c::EVENT_LEAVE_FIELD;
                 let hidden_hand = u64::from(ch.triggering_location) == c::LOCATION_HAND
+                    && !left
                     && !self.before_draw(ch)
                     && (k.position & c::POS_FACEDOWN as u32 != 0 || self.hand_in_window());
                 let out_of_range = range != 0

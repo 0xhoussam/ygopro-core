@@ -486,7 +486,7 @@ fn register_flag_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         return Ok(Flow::Return);
     }
     let code = player_flag_code(cx)?;
-    if duel(cx)?.core.first.leave_flag(code) {
+    if duel(cx)?.core.first.leave_flag(None, code) {
         return Ok(Flow::Return);
     }
     let mut reset = u32::from_lua(cx, 3)?;

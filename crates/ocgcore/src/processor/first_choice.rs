@@ -28,8 +28,8 @@ pub(crate) struct FirstChoice {
     looker: u8,
     /// Whether that run is on: no message is sent meanwhile.
     pub(crate) looking: bool,
-    /// The codes of the flag effects the run did not register.
-    left_flags: Vec<u32>,
+    /// The flag effects the run did not register: their card (none for a player) and code.
+    left_flags: Vec<(Option<CardId>, u32)>,
     /// The groups from this one on were made by the run.
     own_groups: u32,
     /// The options the run found.
@@ -89,11 +89,26 @@ pub(crate) enum FirstAnswer {
 impl FirstChoice {
     /// A flag effect is about to be registered (md A49). In a read-only run it is left out: a cost such as "only once per
     /// Chain" registers one before the choice, and nothing up to the choice looks at it.
-    pub(crate) fn leave_flag(&mut self, code: u32) -> bool {
+    pub(crate) fn leave_flag(&mut self, card: Option<CardId>, code: u32) -> bool {
         if self.looking {
-            self.left_flags.push(code);
+            self.left_flags.push((card, code));
         }
         self.looking
+    }
+
+    /// How many flag effects with this code the read-only run left out on this card (md A88).
+    pub(crate) fn left_on(&self, card: CardId, code: u32) -> usize {
+        let it = (Some(card), code);
+        self.left_flags
+            .iter()
+            .filter(|&&f| self.looking && f == it)
+            .count()
+    }
+
+    /// `Card:ResetFlagEffect` in a read-only run: a function that marks a card while it works, as Zombie World's does,
+    /// takes its own mark back (md A88).
+    pub(crate) fn take_back(&mut self, card: CardId, code: u32) {
+        self.left_flags.retain(|&f| f != (Some(card), code));
     }
 
     /// Whether a read-only run is on that did not make this group, so it may not change it (md A49).
@@ -103,7 +118,7 @@ impl FirstChoice {
 
     /// Whether the read-only run left out a flag effect with this code, so its answer would be wrong.
     pub(crate) fn left_flag(&self, code: u32) -> bool {
-        self.looking && self.left_flags.contains(&code)
+        self.looking && self.left_flags.iter().any(|f| f.1 == code)
     }
 }
 

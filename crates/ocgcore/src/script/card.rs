@@ -1346,7 +1346,7 @@ fn register_flag_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let card = CardId::from_lua(cx, 1)?;
     cx.check_count(5)?;
     let code = flag_code(cx)?;
-    if duel_of(cx)?.core.first.leave_flag(code) {
+    if duel_of(cx)?.core.first.leave_flag(Some(card), code) {
         return Ok(Flow::Return);
     }
     let mut reset = u32::from_lua(cx, 3)?;
@@ -1458,10 +1458,8 @@ fn get_flag_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let card = CardId::from_lua(cx, 1)?;
     cx.check_count(2)?;
     let code = flag_code(cx)?;
-    if duel_of(cx)?.core.first.left_flag(code) {
-        return crate::script::lua::refuse(cx);
-    }
-    let n = duel_of(cx)?.single_effects_with_code(card, code).len();
+    let duel = duel_of(cx)?;
+    let n = duel.flag_effects_with_code(card, code).len() + duel.core.first.left_on(card, code);
     cx.push_integer(i64::try_from(n).unwrap_or(i64::MAX));
     Ok(Flow::Return)
 }
@@ -1471,6 +1469,13 @@ fn reset_flag_effect(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let card = CardId::from_lua(cx, 1)?;
     cx.check_count(2)?;
     let code = flag_code(cx)?;
+    if duel_of(cx)?.core.first.looking {
+        if !duel_of(cx)?.flag_effects_with_code(card, code).is_empty() {
+            return crate::script::lua::refuse(cx);
+        }
+        duel_of(cx)?.core.first.take_back(card, code);
+        return Ok(Flow::Return);
+    }
     duel_of(cx)?.reset_card(
         card,
         code,
@@ -1486,7 +1491,7 @@ fn set_flag_effect_label(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     let code = flag_code(cx)?;
     let label = u32::from_lua(cx, 3)?;
     let duel = duel_of(cx)?;
-    let first = duel.single_effects_with_code(card, code).first().copied();
+    let first = duel.flag_effects_with_code(card, code).first().copied();
     let found = first
         .and_then(|e| duel.effect_mut(e))
         .map(|e| e.label = vec![i64::from(label)])
@@ -1504,7 +1509,7 @@ fn get_flag_effect_label(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
         return crate::script::lua::refuse(cx);
     }
     let duel = duel_of(cx)?;
-    let effects = duel.single_effects_with_code(card, code);
+    let effects = duel.flag_effects_with_code(card, code);
     if effects.is_empty() {
         cx.push_nil();
         return Ok(Flow::Return);

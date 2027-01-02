@@ -1111,6 +1111,11 @@ fn a_flag_registered_before_the_choice_does_not_hide_it() {
     assert!(run(""));
     assert!(!run("Duel.GetFlagEffect(tp,77)"));
     assert!(!run("c0:GetFlagEffectLabel(78)"));
+    // a mark on a card can be counted and taken back
+    assert!(run("assert(c0:GetFlagEffect(78)==1)"));
+    assert!(run(
+        "c0:RegisterFlagEffect(1,0,0,0); c0:ResetFlagEffect(1); assert(c0:GetFlagEffect(1)==0)"
+    ));
 }
 
 /// The look for the choice may change the groups it makes itself, and no other (md A49).
@@ -3560,4 +3565,86 @@ fn a_script_can_read_the_order_of_the_picks() {
         let (_, mut d) = original_run(&cards, &script, "", &[5, FIRST_CARD, FIRST_CARD]);
         assert_eq!(ran(&mut d), 1, "{:?}", d.error());
     }
+}
+
+/// `EVENT_CUSTOM + id` is the same number as the flag code of `id`: the trigger is no flag (md A88).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_trigger_on_the_cards_own_event_is_no_flag() {
+    let id = 300_205_004;
+    let mut d = at_startup(
+        Location::MZONE,
+        &format!(
+            "c0:RegisterEffect(effect({kind}, {event} + {id}))
+             function startup()
+                 if c0:GetFlagEffect({id}) == 0 and not c0:GetFlagEffectLabel({id}) then ran = ran + 1 end
+                 c0:RegisterFlagEffect({id}, 0, 0, 1, 7)
+                 if c0:GetFlagEffect({id}) == 1 and c0:GetFlagEffectLabel({id}) == 7 then ran = ran + 2 end
+                 c0:SetFlagEffectLabel({id}, 8)
+                 if c0:GetFlagEffectLabel({id}) == 8 then ran = ran + 4 end
+             end",
+            kind = c::EFFECT_TYPE_SINGLE | c::EFFECT_TYPE_TRIGGER_F,
+            event = c::EVENT_CUSTOM,
+        ),
+    );
+    assert_eq!(ran(&mut d), 7, "{:?}", d.error());
+}
+
+/// `Duel.Readjust` called by an effect that answers `EVENT_ADJUST` checks the field once more (md A88).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn an_adjust_effect_can_ask_for_another_check() {
+    let run = |readjust: &str| {
+        let script = format!(
+            "ran = 0
+             local a = Effect.CreateEffect(c0); a:SetType({}); a:SetCode({}); a:SetRange({})
+             a:SetOperation(function() ran = ran + 1; if ran == 1 then {readjust} end end)
+             c0:RegisterEffect(a)",
+            FIELD | CONTINUOUS,
+            c::EVENT_ADJUST,
+            c::LOCATION_MZONE,
+        );
+        let (_, mut d) = original_run(&[(10, Location::MZONE, 0)], &script, "", &[]);
+        ran(&mut d)
+    };
+    assert_eq!(run("Duel.Readjust()"), run("") + 1);
+}
+
+/// An optional "if this card leaves the field" of a card that went to the hand is asked about (md A88).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_card_returned_to_the_hand_can_answer_that_it_left() {
+    let script = format!(
+        "ran=0
+         effect(c0,{},0,{},9,function(e)
+             e:SetOperation(function(e,tp) Duel.SendtoHand(c0,nil,{}) end)
+         end)
+         effect(c0,{},{},0,8,function(e)
+             e:SetProperty({})
+             e:SetOperation(function(e,tp) ran=1 end)
+         end)",
+        c::EFFECT_TYPE_IGNITION,
+        c::LOCATION_MZONE,
+        c::REASON_EFFECT,
+        c::EFFECT_TYPE_SINGLE | c::EFFECT_TYPE_TRIGGER_O,
+        c::EVENT_LEAVE_FIELD,
+        0x1_0000, // EFFECT_FLAG_DELAY
+    );
+    let (log, mut d) = original_run(&[(11, Location::MZONE, 0)], &script, "", &[5, 1]);
+    assert_eq!(
+        ran(&mut d),
+        1,
+        "{:?} {:?}",
+        d.error(),
+        log.iter().map(|m| m[0]).collect::<Vec<_>>()
+    );
 }

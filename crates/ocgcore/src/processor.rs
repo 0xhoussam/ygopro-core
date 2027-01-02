@@ -1091,7 +1091,7 @@ steps! {
 
 steps! {
     /// `Adjust`: re-check the field: disables, control, grants, equips, positions.
-    AdjustStep { Begin, Disable, TrapMonsters, Control, Grant, SelfDestroy, EquipCheck, Position, Finish }
+    AdjustStep { Begin, Disable, TrapMonsters, Control, Grant, SelfDestroy, EquipCheck, Position, Finish, Again }
 }
 
 /// What a handler decided. Upstream: the `bool` the handlers return.

@@ -4977,3 +4977,38 @@ fn triggers_wait_for_the_phase_after_an_ended_main_phase() {
         );
     }
 }
+
+/// The effect of a Trap Monster is a monster's: a player who cannot activate Trap effects can activate it (Konami Q&A 16130, md A99).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn the_effect_of_a_trap_monster_is_no_trap_effect() {
+    for (barred, want) in [(c::TYPE_TRAP, 1), (c::TYPE_MONSTER, 0)] {
+        let script = format!(
+            "ran = 0
+             effect(c1, {ignition}, 0, {mz}, 1, function(e) e:SetOperation(function() ran = 1 end); e:SetCountLimit(1) end)
+             effect(c0, {ignition}, 0, {mz}, 1, function(e)
+                 e:SetCountLimit(1); e:SetOperation(function()
+                     c1:AddMonsterAttribute({both})
+                     Duel.SpecialSummon(c1, 0, 0, 0, true, true, {attack})
+                     local e1 = Effect.CreateEffect(c0)
+                     e1:SetType({field}); e1:SetProperty(0x800); e1:SetCode({code}); e1:SetTargetRange(1, 0)
+                     e1:SetValue(function(_, re) return re:IsActiveType({barred}) end)
+                     Duel.RegisterEffect(e1, 0)
+                 end)
+             end)",
+            ignition = c::EFFECT_TYPE_IGNITION,
+            mz = c::LOCATION_MZONE,
+            both = c::TYPE_EFFECT | c::TYPE_TRAP,
+            attack = c::POS_FACEUP_ATTACK,
+            field = c::EFFECT_TYPE_FIELD,
+            code = c::EFFECT_CANNOT_ACTIVATE,
+        );
+        let cards = [(10, Location::MZONE, 0), (TRAP, Location::GRAVE, 0)];
+        // the first effect, then the only one offered, if any (else the turn ends)
+        let (log, mut d) = original_run(&cards, &script, "", &[5, if want == 1 { 5 } else { 7 }]);
+        assert_eq!(ran(&mut d), want, "{barred}: {:?} {log:?}", d.error());
+    }
+}

@@ -109,6 +109,11 @@ is created, via the `emit!` macro, and at the end of `process`; `Card::stat_repo
 | A card that went back to the Deck, or face-down to the Extra Deck, activates no trigger effect about what happened to it ("if this card leaves the field"), except one about returning there (md A84) | `a_card_back_in_the_deck_does_not_trigger` |
 | `Duel.AnnounceLevel` and `Duel.AnnounceNumber` ask also when one answer is left, as the original does; of a range (`Duel.AnnounceNumberRange`, "how many") it is taken without a question while an effect resolves (md A85) | `a_question_with_one_answer_is_not_asked` |
 | `Duel.MdPicked(card)`: which pick of the command or chain in progress the card was, 0 if none (md A87) | `a_script_can_read_the_order_of_the_picks` |
+| The flag effect functions of a card (`GetFlagEffect`, its label) leave out the card's triggers: `EVENT_CUSTOM + id` is the same number as the flag code of `id` (md A88) | `a_trigger_on_the_cards_own_event_is_no_flag` |
+| `Duel.Readjust` called by an effect that answers `EVENT_ADJUST` checks the field again, as upstream; it was not looked at (md A88) | `an_adjust_effect_can_ask_for_another_check` |
+| An optional "if this card leaves the field" of a card that went to the hand is offered without the TCG's rule for hidden cards too (md A88) | `a_card_returned_to_the_hand_can_answer_that_it_left` |
+| A card's mark can be counted and taken back in the read-only run that looks for the first choice (md A88) | `a_flag_registered_before_the_choice_does_not_hide_it` |
+| "You can only control 1" of a monster (`Card.SetUniqueOnField` without a location, `DUEL_MD_CHAIN_EFFECT`) does not count one that is an Equip Card (md A89) | `a_unique_monster_as_an_equip_card_is_not_counted` |
 | `Card.IsPreviousLocation(LOCATION_PZONE)` looks at the previous Pendulum Zone, as upstream | none |
 
 `EFFECT_UNSTOPPABLE_ATTACK` (code 404, a single effect) is now admitted by the effect-support gate (its consumers in battle were

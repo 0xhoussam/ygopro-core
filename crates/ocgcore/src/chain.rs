@@ -234,7 +234,8 @@ impl Duel {
             let t = self.card_get_type(h);
             // Fork (md A99): an effect of a Trap Monster is that of a monster, no Trap effect, already when it is asked whether
             // it can be activated (Konami Q&A 16130); `effect_set_active_type` says the same once it is
-            if u64::from(t) & c::TYPE_TRAPMONSTER != 0 && self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
+            if u64::from(t) & c::TYPE_TRAPMONSTER != 0
+                && self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT)
             {
                 return t & !(c::TYPE_TRAP as u32);
             }

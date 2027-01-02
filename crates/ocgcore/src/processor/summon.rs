@@ -2297,7 +2297,12 @@ impl Duel {
                         // Fork (md A93): no longer "Special Summoned from the GY / Deck / Extra Deck", though still
                         // Special Summoned (Konami Q&A 23467, 16743)
                         if self.field.is_flag(c::DUEL_MD_CHAIN_EFFECT) {
-                            self.cards[id.0 as usize].summon_location = 0;
+                            let k = &mut self.cards[id.0 as usize];
+                            k.summon_location = 0;
+                            // Nor Pendulum Summoned (Konami Q&A 9238)
+                            if k.summon_type & 0xff00_0000 == 0x4a00_0000 {
+                                k.summon_type = k.summon_type & 0x00ff_ffff | 0x4000_0000;
+                            }
                         }
                         self.cards[id.0 as usize].spsummon_counter = [0; 2];
                         self.cards[id.0 as usize].spsummon_counter_rst = [0; 2];

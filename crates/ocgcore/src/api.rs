@@ -1342,22 +1342,6 @@ impl Duel {
                         .is_some()))
     }
 
-    /// Fork (md A100): an effect that ends the Battle Phase during an attack: the attacker is no attacking monster any more for
-    /// the rest of the chain (Konami Q&A 9332, 14168).
-    pub(crate) fn battle_phase_was_ended(&mut self, player: u8) {
-        use crate::types::constants as k;
-        if !self.field.is_flag(k::DUEL_MD_CHAIN_EFFECT)
-            || self.infos.turn_player.id() != player
-            || self.core.chains.current_chain.is_empty()
-            || self.filter_player_effect(player, k::EFFECT_SKIP_BP).is_empty()
-        {
-            return;
-        }
-        if let Some(a) = self.core.battle.attacker {
-            self.cards[a.0 as usize].status |= k::STATUS_ATTACK_CANCELED as u32;
-        }
-    }
-
     /// Upstream: `field::summon` (`Processors::SummonRule`) and, with `set`, `field::mset` (`Processors::MonsterSet`).
     pub(crate) fn queue_summon(
         &mut self,
@@ -3407,7 +3391,9 @@ impl Duel {
                 let d = &self.effects[e.0 as usize];
                 // Fork (md A100): only what is activated, not the continuous effects (Konami Q&A 10002)
                 let activated = u64::from(d.kind) & 0x7c != 0
-                    && (!md || u64::from(d.kind) & crate::types::constants::EFFECT_TYPE_CONTINUOUS == 0);
+                    && (!md
+                        || u64::from(d.kind) & crate::types::constants::EFFECT_TYPE_CONTINUOUS
+                            == 0);
                 (activated || d.flag[1] & FLAG2_MAJESTIC_MUST_COPY != 0)
                     && d.flag[0] & FLAG_INITIAL != 0
             })

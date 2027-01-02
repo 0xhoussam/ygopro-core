@@ -3905,7 +3905,7 @@ fn a_forced_quick_effect_is_used_together_with_the_activation_of_its_card() {
 }
 
 /// "Also treated as ..." gives way to an effect that changes the Attribute (Konami Q&A 23483), a monster turned
-/// face-down forgets where it was Summoned from (23467), and a copied effect tells nothing about itself (24121; md A93).
+/// face-down forgets where it was Summoned from (23467) and its Pendulum Summon (9238), and a copied effect tells nothing about itself (24121; md A93).
 #[test]
 #[cfg_attr(
     miri,
@@ -3928,10 +3928,10 @@ fn rulings_about_attribute_origin_and_copied_effects() {
              end)
              e:SetOperation(function()
                  if c0:GetAttribute() == 1 then ran = ran | 4 end
-                 Duel.SpecialSummon(c2, 0, 0, 0, false, false, {up})
-                 if c2:IsSummonLocation({gy}) then ran = ran | 8 end
+                 Duel.SpecialSummon(c2, 0x4a000000, 0, 0, false, false, {up})
+                 if c2:IsSummonLocation({gy}) and c2:GetSummonType() == 0x4a000000 then ran = ran | 8 end
                  Duel.ChangePosition(c2, {down})
-                 if not c2:IsSummonLocation({gy}) then ran = ran | 16 end
+                 if not c2:IsSummonLocation({gy}) and c2:GetSummonType() == 0x40000000 then ran = ran | 16 end
              end)
          end)",
         field = c::EFFECT_TYPE_FIELD,
@@ -5288,7 +5288,7 @@ fn ending_the_battle_phase_ends_the_attack_within_the_chain() {
              e:SetOperation(function()
                  seen = seen + 1
                  if seen == 1 then Duel.SkipPhase(0, {battle}, {reset}, 1)
-                 elseif Duel.GetAttacker():IsStatus({canceled}) then ran = 1 end
+                 elseif Duel.GetAttacker():IsStatus({canceled}) then ran = 1 else ran = 50 + seen end
              end)
              c2:RegisterEffect(e)
          end",

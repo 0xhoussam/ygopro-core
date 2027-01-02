@@ -3648,3 +3648,31 @@ fn a_card_returned_to_the_hand_can_answer_that_it_left() {
         log.iter().map(|m| m[0]).collect::<Vec<_>>()
     );
 }
+
+/// "You can only control 1 ..." of a monster does not count one that is an Equip Card (Ranryu equipped to Chaos Allure
+/// Queen, md A89).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_unique_monster_as_an_equip_card_is_not_counted() {
+    let script = format!(
+        "ran = 0
+         function any() return true end
+         c0:SetUniqueOnField(1, 0, any); c1:SetUniqueOnField(1, 0, any)
+         effect(c0, {}, 0, {}, 9, function(e)
+             e:SetOperation(function(e, tp)
+                 if not c1:CheckUniqueOnField(tp, {}) then ran = ran + 1 end
+                 if c1:CheckUniqueOnField(tp, {}) then ran = ran + 2 end
+             end)
+         end)",
+        c::EFFECT_TYPE_IGNITION,
+        c::LOCATION_MZONE,
+        c::LOCATION_MZONE,
+        c::LOCATION_SZONE,
+    );
+    let cards = [(11, Location::MZONE, 0), (11, Location::HAND, 0)];
+    let (_, mut d) = original_run(&cards, &script, "", &[5]);
+    assert_eq!(ran(&mut d), 3, "{:?}", d.error());
+}

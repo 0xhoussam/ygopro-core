@@ -2782,7 +2782,15 @@ fn set_unique_on_field(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     } else {
         (u32::from_lua(cx, 4)?, 0)
     };
-    let location = Option::<u8>::from_lua(cx, 5)?.unwrap_or(0x0c) & 0x0c;
+    // Fork (md A89): "you can only control 1" of a monster counts monsters, not one that is an Equip Card
+    let duel = duel_of(cx)?;
+    let monster = duel.cards[card.0 as usize].data.card_type & 1 != 0;
+    let anywhere = if monster && duel.field.is_flag(crate::types::constants::DUEL_MD_CHAIN_EFFECT) {
+        0x04
+    } else {
+        0x0c
+    };
+    let location = Option::<u8>::from_lua(cx, 5)?.unwrap_or(anywhere) & 0x0c;
     duel_of(cx)?
         .set_unique_on_field(card, pos, code, function, u32::from(location))
         .map_err(ScriptError::new)?;

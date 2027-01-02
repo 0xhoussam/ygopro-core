@@ -1382,8 +1382,8 @@ impl Duel {
             SummonRuleStep::Negated => {
                 let card = &mut self.cards[target.0 as usize];
                 let again = std::mem::take(&mut card.md_field_summoning);
-                let gone = again
-                    && (card.location != MZONE || card.position & c::POS_FACEUP as u32 == 0);
+                let gone =
+                    again && (card.location != MZONE || card.position & c::POS_FACEUP as u32 == 0);
                 if (again && !gone) || card.status & c::STATUS_SUMMONING as u32 != 0 {
                     return Flow::goto(SummonRuleStep::Oath); // still summoning: nothing negated it
                 }
@@ -2232,6 +2232,14 @@ impl Duel {
                     let defense_attack = self
                         .card_is_affected_by_effect(id, c::EFFECT_DEFENSE_ATTACK as u32)
                         .is_some();
+                    // Fork (md A102): a negated Trap Monster that is Set back leaves the Monster Zone, so what it
+                    // activated there stays negated (Konami Q&A 24426)
+                    if opos & c::POS_FACEUP as u32 != 0
+                        && npos & c::POS_FACEDOWN as u32 != 0
+                        && u64::from(self.card_get_type(id)) & c::TYPE_TRAPMONSTER != 0
+                    {
+                        self.keep_negation(id);
+                    }
                     let card = &mut self.cards[id.0 as usize];
                     card.previous.position = opos;
                     card.position = npos;

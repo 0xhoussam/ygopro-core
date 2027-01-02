@@ -162,6 +162,13 @@ is created, via the `emit!` macro, and at the end of `process`; `Card::stat_repo
 | After an effect that ends the Main Phase "when" effects miss the timing, "if" and forced ones are activated in the next phase (16680, 16682, md A99) | `triggers_wait_for_the_phase_after_an_ended_main_phase` |
 | The effect of a Trap Monster counts as a monster effect only, also while it is checked whether it can be activated (16130, md A99) | `the_effect_of_a_trap_monster_is_no_trap_effect` |
 | An "if" effect of a Set Continuous Trap used with its activation also answers what happened earlier in the ended chain, once for all of it (15763, md A99) | `a_set_continuous_trap_answers_what_happened_in_the_chain` |
+| A Gemini monster Summoned again is on the field while that Summon can be negated (281, md A101) | `a_gemini_monster_summoned_again_is_on_the_field` |
+| A returning Trap Monster is seen by "this card is destroyed while ..." before it leaves (10921, md A101) | `a_returning_trap_monster_is_seen_before_it_leaves` |
+| A monster's own continuous effects end as it is destroyed by battle (15013, 16025, md A101) | `own_continuous_effects_end_with_destruction_by_battle` |
+| A win by an effect beats LP 0 (233, 6184), forced continuous effects come before optional ones (7516, `FLAG2_MD_OPTIONAL`, md A101) | `a_win_by_effect_beats_lp_and_forced_effects_beat_optional_ones` |
+| What the cost of a Special Summon procedure destroys goes before the monster arrives (7970, md A101) | `a_summoning_cost_destroys_before_the_monster_arrives` |
+| What a negated Trap Monster activated stays negated when it is Set back (24426, md A102) | `a_negated_trap_monster_that_is_set_back_stays_negated` |
+| A victory comes before the other waiting continuous effects (11350, `FLAG2_MD_WINS`, md A102) | `a_victory_comes_before_the_other_waiting_effects` |
 | "Macro Cosmos" or "Banisher of the Light" leaving together with other cards banishes none of them (14592, 22222, 6175): already so upstream | `a_banisher_that_leaves_together_banishes_nothing` |
 
 `EFFECT_UNSTOPPABLE_ATTACK` (code 404, a single effect) is now admitted by the effect-support gate (its consumers in battle were

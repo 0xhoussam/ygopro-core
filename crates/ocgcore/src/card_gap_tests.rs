@@ -5806,3 +5806,84 @@ fn ending_the_battle_phase_ends_the_attack_within_the_chain() {
     assert!(!log.contains(&c::MSG_BATTLE), "{log:?}");
     assert_eq!(ran(&mut d), 1, "{:?}", d.error());
 }
+
+/// A negated Trap Monster that is Set back before its effect resolves stays negated (Konami Q&A 24426); an ordinary monster
+/// turned face-down does not.
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_negated_trap_monster_that_is_set_back_stays_negated() {
+    for (trap, want) in [(false, 1), (true, 0)] {
+        let script = format!(
+            "ran = 0
+             if {trap} then
+                 local t = Effect.CreateEffect(c1); t:SetType({single}); t:SetCode({add_type}); t:SetValue({monster}); t:SetProperty(0x400)
+                 t:SetReset({reset}); c1:RegisterEffect(t)
+             end
+             effect(c1, {ignition}, 0, {mz}, 1, function(e)
+                 e:SetCountLimit(1); e:SetOperation(function() ran = ran + 1 end)
+             end)
+             effect(c0, {quick}, {chaining}, {mz}, 1, function(e)
+                 e:SetCondition(function(_, _, _, _, _, re) return re:GetHandler() == c1 end)
+                 e:SetOperation(function()
+                     for _, code in ipairs({{{disable}, {disable_effect}}}) do
+                         local n = Effect.CreateEffect(c0); n:SetType({single}); n:SetCode(code)
+                         n:SetReset({reset}); c1:RegisterEffect(n)
+                     end
+                     Duel.AdjustInstantly(c1); Duel.ChangePosition(c1, {down})
+                     if not c1:IsFacedown() or c1:IsLocation({sz}) ~= {trap} then ran = 50 end
+                 end)
+             end)",
+            single = c::EFFECT_TYPE_SINGLE,
+            add_type = c::EFFECT_ADD_TYPE,
+            monster = c::TYPE_TRAPMONSTER,
+            reset = c::RESET_EVENT | 0x1fe_0000,
+            ignition = c::EFFECT_TYPE_IGNITION,
+            quick = c::EFFECT_TYPE_QUICK_F,
+            chaining = c::EVENT_CHAINING,
+            disable = c::EFFECT_DISABLE,
+            disable_effect = c::EFFECT_DISABLE_EFFECT,
+            mz = c::LOCATION_MZONE,
+            sz = c::LOCATION_SZONE,
+            down = c::POS_FACEDOWN_DEFENSE,
+        );
+        let cards = [(10, Location::MZONE, 0), (11, Location::MZONE, 1)];
+        let (log, mut d) = original_run(&cards, &script, "", &[5]);
+        assert_eq!(ran(&mut d), want, "{trap}: {:?} {log:?}", d.error());
+    }
+}
+
+/// A victory by cards in the hand comes before an effect that would destroy the drawn card (Konami Q&A 11350).
+#[test]
+#[cfg_attr(
+    miri,
+    ignore = "creates a Lua state: Miri cannot execute the C Lua library"
+)]
+fn a_victory_comes_before_the_other_waiting_effects() {
+    let script = format!(
+        "ran = 0
+         effect(c0, {continuous}, {draw}, {mz}, 1, function(e)
+             e:SetProperty({delay}); e:SetOperation(function() ran = ran * 10 + 1 end)
+         end)
+         effect(c1, {continuous}, {to_hand}, {mz}, 1, function(e)
+             e:SetProperty({delay}, {wins}); e:SetOperation(function() ran = ran * 10 + 2 end)
+         end)
+         effect(c0, {ignition}, 0, {mz}, 1, function(e)
+             e:SetCountLimit(1); e:SetOperation(function() Duel.Draw(0, 1, {effect}) end)
+         end)",
+        continuous = c::EFFECT_TYPE_FIELD | c::EFFECT_TYPE_CONTINUOUS,
+        draw = c::EVENT_DRAW,
+        to_hand = c::EVENT_TO_HAND,
+        delay = 0x1_0000,
+        wins = crate::chain::eflag::FLAG2_MD_WINS,
+        ignition = c::EFFECT_TYPE_IGNITION,
+        effect = c::REASON_EFFECT,
+        mz = c::LOCATION_MZONE,
+    );
+    let cards = [(10, Location::MZONE, 0), (11, Location::MZONE, 1)];
+    let (log, mut d) = original_run(&cards, &script, "", &[5]);
+    // in the chain, then by the normal draw of the next turn
+    assert_eq!(ran(&mut d), 2121, "{:?} {log:?}", d.error());
+}

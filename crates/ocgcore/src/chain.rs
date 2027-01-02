@@ -58,6 +58,8 @@ pub(crate) mod eflag {
     pub const FLAG2_MD_EACH_EVENT: u32 = 0x2000_0000;
     /// Fork (md A101): a continuous effect its player may leave out; those that must be applied come first (Konami Q&A 7516).
     pub const FLAG2_MD_OPTIONAL: u32 = 0x0800_0000;
+    /// Fork (md A102): a continuous effect that wins the Duel, applied before the others that wait with it (Konami Q&A 11350).
+    pub const FLAG2_MD_WINS: u32 = 0x0400_0000;
     /// Fork (md A100): the value function only computes, so it may be asked at any time.
     pub const FLAG2_MD_PURE_VALUE: u32 = 0x1000_0000;
     pub const FLAG2_FORCE_ACTIVATE_LOCATION: u32 = 0x4000_0000;
@@ -2192,10 +2194,15 @@ impl Duel {
         }
         for list in [&mut tp, &mut ntp] {
             list.sort_by_key(|ch| {
-                self.effects[ch.triggering_effect.0 as usize].flag[1] & eflag::FLAG2_MD_OPTIONAL != 0
+                self.effects[ch.triggering_effect.0 as usize].flag[1] & eflag::FLAG2_MD_OPTIONAL
+                    != 0
             });
         }
-        for ch in tp.drain(..).chain(ntp.drain(..)) {
+        let mut waiting: Vec<_> = tp.drain(..).chain(ntp.drain(..)).collect();
+        waiting.sort_by_key(|ch| {
+            self.effects[ch.triggering_effect.0 as usize].flag[1] & eflag::FLAG2_MD_WINS == 0
+        });
+        for ch in waiting {
             self.core.chains.sub_solving_continuous.push(ch);
             self.proc.emplace(Unit::SolveContinuous {
                 reason_effect: None,
@@ -3612,6 +3619,22 @@ impl Duel {
                 self.core.short_searches.clear();
                 // continuous effects with `EFFECT_FLAG_DELAY` that were queued while the chain link was resolving run now
                 let tp = self.infos.turn_player.id();
+                let wins = |d: &Self, ch: &Chain| {
+                    d.effects[ch.triggering_effect.0 as usize].flag[1] & eflag::FLAG2_MD_WINS != 0
+                };
+                let mut waiting = std::mem::take(&mut self.core.chains.delayed_continuous_tp);
+                let (won, later): (Vec<_>, Vec<_>) = (self
+                    .core
+                    .chains
+                    .delayed_continuous_ntp
+                    .drain(..)
+                    .collect::<Vec<_>>())
+                .into_iter()
+                .partition(|ch| wins(self, ch));
+                waiting.extend(won);
+                waiting.sort_by_key(|ch| !wins(self, ch));
+                self.core.chains.delayed_continuous_tp = waiting;
+                self.core.chains.delayed_continuous_ntp = later;
                 if !self.core.chains.delayed_continuous_tp.is_empty() {
                     self.core.chains.conti_player = tp;
                     let ch = self.core.chains.delayed_continuous_tp.remove(0);

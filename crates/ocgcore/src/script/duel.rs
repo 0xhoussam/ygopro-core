@@ -601,6 +601,9 @@ fn skip_phase(cx: &mut Cx<'_>) -> Result<Flow, ScriptError> {
     e.value = value;
     d.register_global_effect(id, player)
         .map_err(ScriptError::new)?;
+    if u64::from(phase) == c::PHASE_BATTLE {
+        d.battle_phase_was_ended(player);
+    }
     Ok(Flow::Return)
 }
 
